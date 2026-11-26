@@ -1232,3 +1232,25 @@ html .settings-content .personal-option.profile-flow-create { border: 0; box-sha
 
 .shot-dialog .detail-advice .advice-options { border:0; background:transparent; box-shadow:none; padding:0; gap:.4rem; }
 .shot-dialog .detail-note textarea { display:block; margin:0; }
+
+.guest-qr { display:grid; justify-items:start; gap:.65rem; margin:1rem 0; } .guest-qr img { width:min(224px,100%); height:auto; background:white; } .guest-qr small { color:var(--muted); }
+
+/* Keep the wordmark intact, sized to its actual column rather than the viewport. */
+.welcome { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:clamp(1.5rem,5vw,4rem); }
+.welcome-copy { min-width:0; container-type:inline-size; }
+.welcome h1 { font-size:clamp(2.5rem,18cqw,6rem); line-height:.98; letter-spacing:-.045em; overflow-wrap:normal; }
+.welcome h1 .welcome-word { display:block; white-space:nowrap; color:var(--ink); }
+.welcome h1 .welcome-dot { color:var(--accent); }
+.welcome-copy p { font-size:1rem; max-width:32ch; }
+.welcome .login { display:grid; gap:1rem; min-width:0; padding:clamp(1.25rem,3vw,2rem); }
+.welcome .login h2 { font-size:1.7rem; line-height:1.15; }
+.welcome .login p { margin:0; color:var(--muted); font-size:.9rem; }
+.welcome .login > button { width:100%; min-height:50px; margin:0; }
+@media(max-width:700px) { .welcome { grid-template-columns:minmax(0,1fr); max-width:440px; gap:1.5rem; padding-block:1.5rem; } .welcome .brand-mark { margin-bottom:1rem; } }
+
+.consumption-total-toggle { display: grid; gap: .35rem; padding: .4rem; margin: -.4rem; text-align: left; border: 0; border-radius: 12px; background: transparent; color: inherit; box-shadow: none; }
+.consumption-total-toggle > span { display: flex; align-items: center; gap: .4rem; }
+.consumption-total-toggle svg { transition: transform .2s ease; }
+.consumption-total-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.consumption-total-people { padding: 1rem 1.25rem; margin-top: .5rem; border-radius: 20px; background: var(--soft); }
+.consumption-total-people h3 { margin: 0 0 .5rem; font-size: .9rem; }

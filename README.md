@@ -168,3 +168,10 @@ Einstellungen: Darstellung, Bedienung und Kaffeemengen sind wie die Setup-Bereic
 Kaffeemengen werden in 0,5-g-Schritten eingestellt. Transparente Sieb-SVGs ersetzen die eingebauten PNGs; bereits gespeicherte Originalbilder werden per Inhalts-Hash bei der Anzeige erkannt. Eigene Bilder und historische Messwerte bleiben erhalten.
 
 Retro 98 wurde entfernt. Eine gespeicherte Retro-Auswahl wird beim Start auf Klassisch umgestellt; Farbschema und persönliche Farbpalette bleiben erhalten.
+
+Gastzugang (22.11.2026): Zuerst supabase/migrations/202611220001_guest_access.sql ausführen, danach in Supabase Authentication die anonymen Anmeldungen aktivieren und die App bereitstellen. Gäste melden sich über einen bestehenden Einladungs-/Raumlink an und verwenden dieselbe Beitrittsprüfung. Unter Einstellungen → Mitglieder erlauben Admins optional das Hinzufügen eigener Bezüge; standardmäßig dürfen Gäste nur lesen. Gäste dürfen keine Raumdaten verwalten oder Admin werden. Der Gastzugang bleibt an die lokale Sitzung gebunden.
+Der letzte Mahlgrad und Empfehlungen berücksichtigen Bohne, Mühle und Sieb (ohne Sieb ist eine eigene Kombination). Notizen im Detaildialog speichern erst bei Schließen über X, Escape oder Hintergrund; bei Fehler bleibt der Dialog mit Entwurf geöffnet.
+
+Passwortfreie QR-Gastlinks: Migration 202611220002_guest_links.sql ausführen. Admins erstellen unter Mitglieder einen mehrfach verwendbaren Gastlink und laden dessen QR-Code als PNG herunter. Der QR-Code wird lokal erzeugt. Widerruf verhindert weitere Beitritte; bestehende Mitglieder bleiben erhalten und können separat entfernt werden.
+
+Bohnen → Verbrauch: Ein Klick auf die gesamte verbrauchte Kaffeemenge klappt die Summen pro Person über alle Bohnen auf. Zeitraum- und Packungsfilter gelten auch für diese Aufteilung.

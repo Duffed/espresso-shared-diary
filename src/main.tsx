@@ -32,17 +32,18 @@ import './navigation.css'
 const timestamp = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 const shortTimestamp = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 const inviteKey = 'espresso-diary-invitation'
-type Invitation = { kind: 'room' | 'once'; id: string }
+type Invitation = { kind: 'room' | 'once' | 'guest'; id: string }
 function getInvitation(): Invitation | null {
   const query = new URLSearchParams(location.search)
+  const guest = query.get('gast')
   const room = query.get('raum')
   const token = query.get('einladung')
-  const current = room ? { kind: 'room' as const, id: room } : token ? { kind: 'once' as const, id: token } : null
+  const current = guest ? { kind: 'guest' as const, id: guest } : room ? { kind: 'room' as const, id: room } : token ? { kind: 'once' as const, id: token } : null
   if (current) return current
   const saved = sessionStorage.getItem(inviteKey)
   if (!saved) return null
   const [kind, id] = saved.split(':')
-  return (kind === 'room' || kind === 'once') && isUuid(id ?? '') ? { kind, id } : null
+  return (kind === 'room' || kind === 'once' || kind === 'guest') && isUuid(id ?? '') ? { kind, id } : null
 }
 const isUuid = (value: string) => /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
 
@@ -50,6 +51,7 @@ function clearInvitation() {
   const url = new URL(location.href)
   url.searchParams.delete('einladung')
   url.searchParams.delete('raum')
+  url.searchParams.delete('gast')
   sessionStorage.removeItem(inviteKey)
   history.replaceState(null, '', url)
 }
@@ -76,16 +78,17 @@ function Login() {
   }
   return <main className="welcome">
     <div className="welcome-copy"><span className="brand-mark" aria-hidden="true"><Cup /></span>
-      <h1>Espresso<br />Diary<span>.</span></h1>
+      <h1><span className="welcome-word">Espresso</span><span className="welcome-word">Diary<span className="welcome-dot">.</span></span></h1>
       <p>Halte deine Bezüge fest und teile sie mit den Menschen, mit denen du Kaffee machst.</p></div>
     <section className="panel login">
-      <h2>Anmelden</h2>
-      {invitation && <p>Melde dich an, um dem Raum beizutreten.</p>}
+      <h2>{invitation?.kind === 'guest' ? 'Willkommen an der Maschine' : 'Dein Kaffee. Dein Tagebuch.'}</h2>
+      {invitation ? <p>{invitation.kind === 'guest' ? 'Entdecke die letzten Bezüge und passenden Einstellungen. Ohne Konto und Passwort.' : 'Melde dich an, um dem Raum beizutreten.'}</p> : <p>Deine Rezepte, Bohnen und Lieblingsbezüge an einem Ort.</p>}
       {!configured && <Notice>Die Anmeldung ist noch nicht eingerichtet.</Notice>}
       <Notice>{error}</Notice>
-      <button className="primary" disabled={!configured || busy} onClick={() => void signIn()}>
-        {busy ? 'Google wird geöffnet …' : 'Mit Google anmelden'}
-      </button>
+      {invitation?.kind !== 'guest' && <button className="primary" disabled={!configured || busy} onClick={() => void signIn()}>
+        {busy ? 'Anmeldung läuft …' : 'Mit Google anmelden'}
+      </button>}
+      {invitation ? <button className={invitation.kind === 'guest' ? 'primary' : 'guest-login'} disabled={!configured || busy} onClick={async () => { setBusy(true); setError(''); try { sessionStorage.setItem(inviteKey, invitation.kind + ':' + invitation.id); const result = await api.auth.signInAnonymously(); if (result.error) throw result.error } catch { setError('Gastanmeldung nicht möglich. Anonyme Anmeldungen müssen in Supabase aktiviert sein.'); setBusy(false) } }}>Als Gast fortfahren</button> : <p className="meta">Gastzugang: Öffne einen Raum- oder Einladungslink.</p>}
     </section>
   </main>
 }
@@ -113,8 +116,10 @@ function RoomForm({ invitation, onDone, onCancel }: {
     try {
       if (!display_name || (!invitation && !room_name)) throw new DiaryError('Bitte fülle die Namensfelder aus.')
       if (invitation && !isUuid(invitation.id)) throw new DiaryError('Der Einladungslink ist ungültig.')
-      if (invitation?.kind !== 'once') validateRoomPassword(room_password)
-      const { data, error: problem } = invitation?.kind === 'once'
+      if ((!invitation || invitation.kind === 'room')) validateRoomPassword(room_password)
+      const { data, error: problem } = invitation?.kind === 'guest'
+        ? await api.rpc('join_guest_link', { link_token: invitation.id, display_name })
+        : invitation?.kind === 'once'
         ? await api.rpc('accept_invite', { token: invitation.id, display_name })
         : invitation
           ? await api.rpc('join_password_room', { target: invitation.id, display_name, room_password })
@@ -133,7 +138,7 @@ function RoomForm({ invitation, onDone, onCancel }: {
     <form onSubmit={submit}>
       {!invitation && <label>Raumname<input name="room" required maxLength={100} /></label>}
       <label>Dein Name im Raum<input name="display" autoComplete="nickname" required maxLength={80} /></label>
-      {invitation?.kind !== 'once' && <label>Raumpasswort<input name="password" type="password"
+      {(!invitation || invitation.kind === 'room') && <label>Raumpasswort<input name="password" type="password"
         autoComplete={invitation ? 'current-password' : 'new-password'} required minLength={8} maxLength={72} />
         {!invitation && <small>Mindestens 8 Zeichen. Teile das Passwort mit deinen Freunden.</small>}</label>}
       <Notice>{error}</Notice>
@@ -147,6 +152,9 @@ function RoomView({ room, user, online, pending, synchronize }: {
   room: string; user: string; online: boolean; pending: Pending[]; synchronize: () => Promise<void>
 }) {
   const [data, setData] = useState<RoomData>()
+  const [guest, setGuest] = useState(true)
+  useEffect(() => { void api.auth.getSession().then(({ data }) => setGuest(Boolean(data.session?.user.is_anonymous))) }, [user])
+  const canWrite = !guest || data?.room.guests_can_write === true
   const [error, setError] = useState('')
   const { page, setPage, form, setForm, stage, setStage, closeForm, formToken } = useRoomNavigation(user + ':' + room)
   const [selectedShot, setSelectedShot] = useState<string | null>(null)
@@ -234,6 +242,7 @@ function RoomView({ room, user, online, pending, synchronize }: {
   }
 
   async function updateFeedback(shot: Shot, fields: Partial<ShotFields>) {
+    if (!canWrite) throw new DiaryError('Gäste dürfen in diesem Raum nur lesen.')
     if (shot.author_id !== user) throw new DiaryError('Du kannst nur eigene Bezüge ändern.')
     if (!navigator.onLine) throw new DiaryError('Zum Speichern brauchst du eine Internetverbindung.')
     const result = await api.from('shots').update(fields).eq('id', shot.id).eq('version', shot.version).select('*').maybeSingle<Shot>()
@@ -292,7 +301,7 @@ function RoomView({ room, user, online, pending, synchronize }: {
       <span>{timestamp.format(new Date(item.shot.brewed_at))}<small>{item.error || 'Wartet auf Synchronisierung'}</small></span>
       {item.error && <button onClick={() => void discardPending(item)}>Verwerfen</button>}
     </li>)}</ul></section>
-  const admin = data.members.some(member => member.user_id === user && member.admin)
+  const admin = !guest && data.members.some(member => member.user_id === user && member.admin)
   const timeline = [...data.shots, ...queued.filter(item => !data.shots.some(shot => shot.id === item.shot.id)).map(item =>
     ({ ...item.shot, author_name: item.author, author_id: user, version: 0 }))]
     .filter(shot => !deletions.some(entry => entry.shot.id === shot.id))
@@ -311,19 +320,21 @@ function RoomView({ room, user, online, pending, synchronize }: {
     <div className="room-content" key={form ? 'form' : page}>
     {form ? <ShotForm key={form === true ? 'new' : form.id} data={{ ...data, shots: timeline.filter(shot => !queued.some(item => item.shot.id === shot.id && item.error)) }} user={user} refresh={refresh}
       editing={form === true ? undefined : form} draftKey={`espresso-draft:${user}:${room}:${formToken}`} stage={stage} onStageChange={setStage} onSave={save} onClose={() => setForm(undefined)} /> : <>
+    {guest && <p className="meta">Gastzugang · {canWrite ? 'Bezüge hinzufügen erlaubt' : 'Nur lesen'}</p>}
     {page === 'home' && <section className="home-screen">
-      <button className="brew-hero" onClick={() => setForm(true)}><span className="hero-cup"><Cup /></span><span><small>Zeit für Espresso</small><strong>Neuer Bezug</strong><span>In fünf Schritten zu deinem Kaffee</span></span><b>＋</b></button>
+      <button className="brew-hero" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span className="hero-cup"><Cup /></span><span><small>Zeit für Espresso</small><strong>Neuer Bezug</strong><span>In fünf Schritten zu deinem Kaffee</span></span><b>＋</b></button>
+
       <div className="home-links"><button onClick={() => setPage('history')}><span><HistoryIcon /></span><strong>Verlauf</strong><small>{timeline.length} Bezüge entdecken →</small></button><button onClick={() => setPage('beans')}><span><BeanIcon /></span><strong>Deine Bohnen</strong><small>{data.beans?.length ?? 0} Kaffeesorten →</small></button></div>
       <div className="section-heading"><h2>Letzte Bezüge</h2>{timeline.length > 0 && <button className="quiet" onClick={() => setPage('history')}>Alle ansehen →</button>}</div>
     </section>}
     {page === 'beans' && <Beans data={{ ...data, shots: consumptionShots }} pendingIds={queued.filter(item => !item.error).map(item => item.shot.id)} refresh={refresh} hideHeading />}
-    {page === 'settings' && <><Appearance /><DialSettings user={user} />{online ? <Admin data={data} refresh={refresh} admin={admin} /> : <p className="panel">Zum Ändern der Einstellungen brauchst du eine Internetverbindung.</p>}</>}
+    {page === 'settings' && <><Appearance /><DialSettings user={user} />{online && !guest ? <Admin data={data} refresh={refresh} admin={admin} /> : <p className="panel">Zum Ändern der Einstellungen brauchst du eine Internetverbindung.</p>}</>}
     {(page === 'history' || page === 'home') && <>
       {page === 'history' && <HistoryFilters value={historyFilter} onChange={setHistoryFilter} shots={timeline} beans={data.beans ?? []} count={filteredTimeline.length} />}
       <section className="chronicle">
         {page === 'history' && timeline.length > 0 && filteredTimeline.length === 0 && <p className="empty">Keine Bezüge für diese Filter gefunden.</p>}
         {timeline.length === 0 && <div className="panel empty"><Cup /><p>In diesem Raum gibt es noch keine Bezüge.</p>
-          {!form && <button onClick={() => setForm(true)}>Ersten Bezug erfassen</button>}</div>}
+          {!form && <button onClick={() => { if (canWrite) setForm(true) }}>Ersten Bezug erfassen</button>}</div>}
         {(page === 'home' ? timeline.slice(0, 10) : filteredTimeline).map(shot => {
           const item = queued.find(entry => entry.shot.id === shot.id)
           const grinder = data.grinders.find(entry => entry.id === shot.grinder_id)
@@ -358,9 +369,9 @@ function RoomView({ room, user, online, pending, synchronize }: {
                 ['Profil', <ProfileIcon />, shot.profile || 'Ohne Profil'],
               ].map(([label, icon, value]) => <div key={String(label)}><dt>{icon}{label}</dt><dd>{value}</dd></div>)}</dl>
               {shot.max_pressure != null && <p className="shot-dialog-line"><PressureIcon /><span>Maximaldruck: {formatNumber(shot.max_pressure)} bar</span></p>}
-              <ShotNote key={"note-" + shot.id} note={shot.note} own={shot.author_id === user} available={online && !item} onSave={note => updateFeedback(shot, { note })} />
+              <ShotNote key={"note-" + shot.id} note={shot.note} own={shot.author_id === user} available={canWrite && online && !item} onSave={note => updateFeedback(shot, { note })} />
               {shot.grind_advice && <p>Nächster Mahlgrad: {shot.grind_advice === 'coarser' ? 'Gröber' : shot.grind_advice === 'finer' ? 'Feiner' : shot.grind_target != null ? formatNumber(shot.grind_target) : ''}</p>}
-              <ShotRating value={shot.rating ?? null} editable={shot.author_id === user && online && !item} onChange={rating => updateFeedback(shot, { rating })} />
+              <ShotRating value={shot.rating ?? null} editable={shot.author_id === user && canWrite && online && !item} onChange={rating => updateFeedback(shot, { rating })} />
               {shot.bean_id && grinder && <ShotAdvice key={"advice-" + shot.id} shot={shot} grinder={grinder} editable={shot.author_id === user && online && !item} onSave={fields => updateFeedback(shot, fields)} />}
               {item && <p className="status">{item.error || 'Wartet auf Synchronisierung'}</p>}
               <div className="entry-detail-body">
@@ -378,7 +389,7 @@ function RoomView({ room, user, online, pending, synchronize }: {
         })}
       </section>
     </>}
-    <button type="button" className="primary quick-brew" onClick={() => setForm(true)}><span aria-hidden="true">＋</span> Neuer Bezug</button>
+    <button type="button" className="primary quick-brew" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span aria-hidden="true">＋</span> Neuer Bezug</button>
 
     </>}
     </div>

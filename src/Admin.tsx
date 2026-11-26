@@ -1,3 +1,4 @@
+import { GuestQr } from './GuestQr'
 import { BasketPreview } from './BasketPreview'
 import { SettingsGroup } from './SettingsGroup'
 import { SettingsToggle } from './SettingsToggle'
@@ -210,6 +211,7 @@ export function Admin({ data, refresh, admin }: { admin: boolean; data: RoomData
   const [error, setError] = useState('')
   const [invite, setInvite] = useState('')
   const [passwordNotice, setPasswordNotice] = useState('')
+  const [guestLink, setGuestLink] = useState('')
   const [profileName, setProfileName] = useState('')
   const [flowBased, setFlowBased] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -362,6 +364,17 @@ export function Admin({ data, refresh, admin }: { admin: boolean; data: RoomData
       <Notice>{passwordNotice}</Notice>
     </SettingsGroup>
     <SettingsGroup title="Mitglieder" subtitle={data.members.length + ' im Raum · Einladungen verwalten'} icon="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-2a7 7 0 0 1 14 0v2M17 3a4 4 0 0 1 0 8m2 4a7 7 0 0 1 3 6">
+      <SettingsToggle label="Gäste dürfen Bezüge hinzufügen" description="Ausgeschaltet: Gäste können den Raum nur lesen." checked={room.guests_can_write === true} onChange={guests_can_write => { void change(() => api.from('rooms').update({ guests_can_write }).eq('id', room.id)) }} />
+      <div className="actions"><button type="button" disabled={busy} onClick={() => void change(async () => {
+        const existing = await api.from('guest_links').select('token').eq('room_id', room.id).maybeSingle()
+        if (existing.error) return existing
+        const result = existing.data ? existing : await api.from('guest_links').insert({ room_id: room.id }).select('token').single()
+        if (result.data) setGuestLink(new URL('/?gast=' + result.data.token, location.origin).href)
+        return result
+      })}>Gastlink anzeigen / erstellen</button><button type="button" disabled={busy} onClick={() => void change(async () => { const result = await api.from('guest_links').delete().eq('room_id', room.id); if (!result.error) setGuestLink(''); return result })}>Gastlink widerrufen</button></div>
+      <p className="meta">Mehrfach verwendbar, ohne Passwort. Widerrufen verhindert neue Beitritte; bestehende Gäste lassen sich in der Mitgliederliste entfernen.</p>
+      {guestLink && <GuestQr url={guestLink} />}
+      {guestLink && <label>Gastlink<input readOnly value={guestLink} onFocus={event => event.target.select()} /><button type="button" onClick={() => { void navigator.clipboard.writeText(guestLink).catch(() => {}) }}>Link kopieren</button></label>}
       <div className="section-heading"><h3>Mitglieder</h3>
         <button type="button" disabled={busy} onClick={() => void change(async () => {
           const result = await api.from('invites').insert({ room_id: room.id }).select('id').single()
