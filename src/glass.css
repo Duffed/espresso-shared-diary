@@ -16,9 +16,9 @@
   --canvas: #f3eff2; --paper: #faf6f8; --ink: #342d38; --muted: #6b5e6c; --accent: #8b437e; --line: #dccce2; --soft: #f2e4f4;
   --glass-surface: #fcfdffe8; --glass-nav: #f9fbff80; --glass-border: #ffffffd9; --glass-highlight: #ffffffb3; --glass-shadow: #78498018;
   --glass-form-surface: #fcfdff;
-  --glass-action-surface: #f2f7fff5;
-  --glass-action-icon: #d8e8fc;
-  --glass-action-ink: #18395d;
+  --glass-hero-surface: #f2f7fff5;
+  --glass-hero-icon: #d8e8fc;
+  --glass-hero-ink: #18395d;
   --glass-button: #fff6ff4d; --glass-inset: #ecd8fa70; --glass-primary-top: #daeaff; --glass-primary-bottom: #c4d8f4; --glass-primary-ink: #17345a;
   color: var(--ink);
 }
@@ -26,9 +26,9 @@
   --canvas: #101017; --paper: #191720; --ink: #f1eaf3; --muted: #b5a9be; --accent: #dbadd1; --line: #3d3349; --soft: #272130;
   --glass-surface: #212431e8; --glass-nav: #171c29a8; --glass-border: #e5c9f026; --glass-highlight: #f6e0ff12; --glass-shadow: #00000055;
   --glass-form-surface: #212431;
-  --glass-action-surface: #222e41f5;
-  --glass-action-icon: #3c5576;
-  --glass-action-ink: #edf5ff;
+  --glass-hero-surface: #222e41f5;
+  --glass-hero-icon: #3c5576;
+  --glass-hero-ink: #edf5ff;
   --glass-button: #a680bd12; --glass-inset: #33243d50; --glass-primary-top: #334b68; --glass-primary-bottom: #243650; --glass-primary-ink: #f3f7ff;
 }
 [data-design="glass"] body {
@@ -149,7 +149,8 @@
 [data-design="glass"] .dial-recommendation { filter: drop-shadow(0 0 3px #c797e650); }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   [data-design="glass"] button[data-glass-hover] { background-image: radial-gradient(100px circle at var(--light-x, 50%) var(--light-y, 50%), #ffffff55, #ffd2f020 45%, transparent 75%) !important; }
-  [data-design="glass"] [data-glass-hover].primary, [data-design="glass"] [data-glass-hover].brew-hero { background-image: radial-gradient(180px circle at var(--light-x) var(--light-y), #ffffff65, transparent 75%), linear-gradient(160deg, var(--glass-primary-top), var(--glass-primary-bottom)) !important; }
+  [data-design="glass"] [data-glass-hover].primary { background-image: radial-gradient(180px circle at var(--light-x) var(--light-y), #ffffff65, transparent 75%), linear-gradient(160deg, var(--glass-primary-top), var(--glass-primary-bottom)) !important; }
+  [data-design="glass"] .home-screen .brew-hero[data-glass-hover] { background-image: radial-gradient(180px circle at var(--light-x) var(--light-y), #ffffff65, transparent 75%) !important; }
   [data-design="glass"] .step-track button[data-glass-hover] { background-image: radial-gradient(80px circle at var(--light-x) var(--light-y), #ffffff55, transparent 75%), linear-gradient(var(--line), var(--line)) !important; background-size: auto, 100% 4px; background-position: center; background-repeat: no-repeat; }
   [data-design="glass"] .step-track button.done[data-glass-hover] { background-image: radial-gradient(80px circle at var(--light-x) var(--light-y), #ffffff55, transparent 75%), linear-gradient(var(--accent), var(--accent)) !important; }
 }
@@ -180,33 +181,41 @@
 
 [data-design="glass"][data-theme="dark"] body { background: radial-gradient(ellipse at 88% 5%, #3e65932e, transparent 62%), var(--canvas); }
 [data-design="glass"][data-theme="dark"] :is(.primary, .brew-hero) { box-shadow: inset 0 1px 1px #ffffff20, inset 0 -1px 1px #0003, 0 6px 18px #0004; }
-[data-design="glass"] .primary.quick-brew,
-[data-design="glass"] .primary.quick-brew:hover:not(:disabled) {
-  min-height: 52px;
-  gap: .55rem;
-  padding: .375rem 1rem .375rem .375rem;
-  border-radius: 999px;
-  background: linear-gradient(155deg, var(--glass-highlight), transparent 60%), var(--glass-action-surface);
-  color: var(--glass-action-ink);
-  font-size: .94rem;
-  font-weight: 650;
-  box-shadow: inset 0 1px 1px var(--glass-highlight), inset 0 -1px 1px #ffffff30, 0 4px 14px var(--glass-shadow);
+[data-design="glass"] .home-screen .brew-hero,
+[data-design="glass"] .home-screen .brew-hero:hover:not(:disabled) {
+  min-height: 132px;
+  gap: clamp(.65rem, 2.5vw, 1.15rem);
+  padding: clamp(.9rem, 3vw, 1.65rem);
+  border-radius: 32px;
+  background-color: var(--glass-hero-surface);
+  background-image: radial-gradient(ellipse at 12% 0%, var(--glass-highlight), transparent 66%);
+  color: var(--glass-hero-ink);
+  box-shadow: inset 0 1px 1px var(--glass-highlight), inset 0 -1px 1px #ffffff30, 0 8px 24px var(--glass-shadow);
 }
-[data-design="glass"] .quick-brew > span {
+[data-design="glass"] .brew-hero .hero-cup {
+  display: grid;
+  width: clamp(38px, 12vw, 64px);
+  height: auto;
+  aspect-ratio: 1;
+  flex: none;
+  background: linear-gradient(155deg, var(--glass-highlight), transparent 75%), var(--glass-hero-icon);
+  box-shadow: inset 0 1px 1px var(--glass-highlight);
+}
+[data-design="glass"] .brew-hero .hero-cup svg { width: 56%; height: 56%; }
+[data-design="glass"] .brew-hero > span:nth-child(2) { min-width: 0; gap: .25rem; }
+[data-design="glass"] .brew-hero small { display: none; }
+[data-design="glass"] .brew-hero strong { font-size: clamp(1.25rem, 4.5vw, 2rem); font-weight: 720; line-height: 1.1; }
+[data-design="glass"] .brew-hero span span { font-size: .82rem; line-height: 1.35; }
+[data-design="glass"] .brew-hero > b {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: clamp(32px, 10vw, 46px);
+  aspect-ratio: 1;
   flex: none;
   border-radius: 50%;
-  background: var(--glass-action-icon);
-  font-size: 1.35rem;
-  box-shadow: inset 0 1px 0 #ffffff50;
-}
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  [data-design="glass"] .quick-brew[data-glass-hover] {
-    background-image: radial-gradient(110px circle at var(--light-x) var(--light-y), #ffffff65, transparent 75%) !important;
-  }
+  background: var(--glass-hero-icon);
+  font-size: 1.45rem;
+  line-height: 1;
 }
 [data-design="glass"][data-theme="dark"] .dial { background: radial-gradient(circle, #c56aaf14, transparent 68%); }
 [data-design="glass"][data-theme="dark"] .dial-aura { opacity: .75; }
@@ -233,7 +242,7 @@
 @media (prefers-reduced-transparency: reduce) {
   :root[data-design="glass"][data-theme] {
     --glass-form-surface: var(--paper);
-    --glass-action-surface: var(--paper);
+    --glass-hero-surface: var(--paper);
   }
 }
 
