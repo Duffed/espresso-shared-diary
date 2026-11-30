@@ -1527,6 +1527,9 @@ try {
       const workspaceBounds = await first.locator('.workspace').boundingBox()
       assert.ok(Math.abs(headerBounds.x - workspaceBounds.x) < 1 && Math.abs(headerBounds.width - workspaceBounds.width) < 1, 'Header aligns with workspace')
       const search = await first.locator('.history-search-row').boundingBox()
+      const filteredContent = await first.locator('.history-entry, .history-entry button').evaluateAll(elements =>
+        elements.filter(el => getComputedStyle(el).backdropFilter !== 'none').length)
+      assert.equal(filteredContent, 0, 'Repeated history cards and their buttons do not run backdrop filters')
       const status = await first.locator('.history-filter-status').boundingBox()
       assert.ok(status.y - search.y - search.height >= 9, 'History count has breathing room')
       assert.ok(await first.locator('.history-filter-status').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft)) >= 10)

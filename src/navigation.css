@@ -24,12 +24,12 @@
     padding: 8px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 2px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--floating-nav-border, var(--line));
     border-radius: 40px;
-    background: color-mix(in srgb, var(--paper) 48%, transparent);
+    background: var(--floating-nav-background, color-mix(in srgb, var(--paper) 48%, transparent));
     -webkit-backdrop-filter: blur(16px) saturate(160%);
     backdrop-filter: blur(16px) saturate(160%);
-    box-shadow: 0 6px 24px color-mix(in srgb, var(--ink) 12%, transparent);
+    box-shadow: var(--floating-nav-shadow, 0 6px 24px color-mix(in srgb, var(--ink) 12%, transparent));
   }
   :root:is([data-design=classic], [data-design=glass]) .bottom-nav button { min-height: 56px; padding: 2px; gap: 4px; border-radius: 28px; }
   :root:is([data-design=classic], [data-design=glass]) .bottom-nav button > span { width: min(58px, 100%); }
