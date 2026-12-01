@@ -434,10 +434,9 @@ details > label { margin: .6rem 0; }
 /* Ratings sit beside the recipe, without adding another row to the card. */
 .entry-summary { grid-template-columns: 54px minmax(0, 1fr) auto; gap: .65rem; padding-right: 0; }
 .entry-photo .photo, .entry-photo .bean-symbol { width: 54px; height: 68px; }
-.entry-summary .shot-rating { margin: 0; padding-top: 26px; align-self: center; }
-.entry-summary .rating-row button { width: 28px; min-height: 44px; padding: .2rem; }
+.entry-summary .shot-rating { margin: 0; align-self: center; }
+.entry-summary .rating-star { display: grid; place-items: center; width: 28px; min-height: 44px; }
 .entry-summary .rating-row svg { width: 22px; height: 22px; }
-.entry-summary .shot-rating .notice { max-width: 140px; font-size: .7rem; }
 @media(max-width:500px) {
   .history-entry { padding: .85rem .75rem; }
   .entry-summary { grid-template-columns: 44px minmax(0, 1fr) 110px; gap: .45rem; }
@@ -446,13 +445,12 @@ details > label { margin: .6rem 0; }
   .entry-copy .meta { font-size: .65rem; }
   .entry-recipe { gap: .25rem; font-size: .82rem; }
   .entry-recipe small { font-size: .65rem; }
-  .entry-summary .rating-row button { width: 22px; padding: 0; }
+  .entry-summary .rating-star { width: 22px; }
   .entry-summary .rating-row svg { width: 20px; height: 20px; }
 }
 
-/* The whole card toggles details; ratings and actions remain independent. */
+/* The whole card opens the details, including the rating summary. */
 .history-entry { cursor: pointer; }
-.entry-summary .shot-rating { padding-top: 0; cursor: default; }
 .entry-details > summary { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .history-entry:has(.entry-details > summary:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* Larger, photo-led coffee selection, keeping three recent beans side by side. */
@@ -654,7 +652,6 @@ html:has(.top) { overscroll-behavior: none; }
 .entry-title .entry-author { color: var(--muted); font-size: .72rem; }
 .entry-date { display: inline-flex; align-items: center; gap: .2rem; flex: none; color: var(--muted); font-size: .65rem; white-space: nowrap; padding-top: .15rem; }
 .entry-date svg { width: 14px; height: 14px; }
-.entry-summary .shot-rating { padding-top: 0; }
 @media(max-width:500px) { .entry-title h3 { font-size: .88rem; } .entry-title .entry-author { font-size: .65rem; } }
 
 /* Expanded app layout: navigation rail and a wider, adaptive workspace. */

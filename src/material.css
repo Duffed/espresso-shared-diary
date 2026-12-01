@@ -58,19 +58,16 @@ html[data-design="classic"][data-theme="dark"] { --canvas: #191714; --paper: #24
 [data-design="classic"] .bottom-nav button[aria-current="page"] svg { stroke-width: 2; }
 [data-design="classic"] .bottom-nav button:active > span { transform: scale(.88); }
 [data-design="classic"] .step-track button[aria-current="step"] .step-icon { animation: material-nav-pop 430ms var(--expressive-ease); }
-[data-design="classic"] .brew-hero { position: relative; isolation: isolate; overflow: hidden; border: 0; border-radius: 36px 36px 16px 36px; background: var(--soft); color: var(--ink); padding: clamp(1.4rem,4vw,2.4rem); transition: border-radius 500ms var(--expressive-ease), transform 500ms var(--expressive-ease), box-shadow 350ms; }
-[data-design="classic"] .brew-hero::before { content: ''; position: absolute; z-index: -1; width: 210px; height: 210px; right: -80px; top: -80px; border: 32px solid color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 38%; transform: rotate(25deg); transition: transform 650ms var(--expressive-ease); }
+[data-design="classic"] .brew-hero { position: relative; isolation: isolate; overflow: hidden; border: 0; border-radius: 36px 36px 16px 36px; background: var(--soft); color: var(--ink); padding: clamp(1.4rem,4vw,2.4rem); transition: background-color 150ms ease-out, border-radius 500ms var(--expressive-ease), transform 500ms var(--expressive-ease); }
+[data-design="classic"] .brew-hero::before { content: ''; position: absolute; z-index: -1; width: 210px; height: 210px; right: -80px; top: -80px; border: 32px solid color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 38%; transform: rotate(25deg); }
 [data-design="classic"] .brew-hero strong { font-family: "DM Sans Variable",sans-serif; font-weight: 800; letter-spacing: -.05em; }
 [data-design="classic"] .brew-hero small, [data-design="classic"] .brew-hero > span > span { color: var(--muted); }
 [data-design="classic"] .brew-hero > b { display: grid; place-items: center; background: var(--accent); color: var(--paper); border-radius: 20px; width: 56px; height: 56px; flex-shrink: 0; transition: transform 500ms var(--expressive-ease), border-radius 400ms; }
-[data-design="classic"] .brew-hero .hero-cup { background: var(--paper); color: var(--accent); border-radius: 30% 50% 50% 50%; transform: rotate(-8deg); transition: transform 500ms var(--expressive-ease); }
+[data-design="classic"] .brew-hero .hero-cup { background: var(--paper); color: var(--accent); border-radius: 30% 50% 50% 50%; transform: rotate(-8deg); }
 [data-design="classic"] .brew-hero:active { transform: scale(.98); border-radius: 24px; }
 [data-design="classic"] .brew-hero:active > b { transform: rotate(90deg) scale(.88); border-radius: 50%; }
 @media (hover: hover) and (pointer: fine) {
- [data-design="classic"] .brew-hero:hover { background: var(--soft); transform: translateY(-3px); border-radius: 24px 40px 40px 40px; box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 14%, transparent); }
- [data-design="classic"] .brew-hero:hover::before { transform: rotate(70deg); }
- [data-design="classic"] .brew-hero:hover .hero-cup { transform: rotate(5deg) scale(1.06); }
- [data-design="classic"] .brew-hero:hover > b { transform: rotate(90deg); border-radius: 50%; }
+ [data-design="classic"] .brew-hero:hover:not(:disabled) { background-color: color-mix(in srgb, var(--soft) 93%, var(--accent)); }
  [data-design="classic"] .bottom-nav button:hover > span { background: var(--soft); transform: translateY(-2px); }
 }
 @media(min-width:768px) { [data-design="classic"] .bottom-nav { top: 80px; bottom: 16px; left: 8px; width: 80px; padding-inline: 3px; border-radius: 28px; } }
@@ -85,10 +82,9 @@ html[data-design="classic"][data-theme="dark"][data-palette="custom"] { --accent
 }
 @media(prefers-reduced-motion:reduce) {
  [data-design="classic"] *, [data-design="classic"] *::before { animation: none !important; transition: none !important; }
- [data-design="classic"] .brew-hero:hover, [data-design="classic"] .brew-hero:active, [data-design="classic"] .bottom-nav button:hover > span { transform: none; }
+ [data-design="classic"] .brew-hero:active, [data-design="classic"] .bottom-nav button:hover > span { transform: none; }
 }
 
-[data-design="classic"] .brew-hero:hover:not(:disabled) { background: var(--soft); }
 .palette-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; }
 html .palette-presets .palette-preset { display: grid; justify-items: center; gap: .6rem; min-width: 0; padding: .85rem .25rem; background: var(--paper); border: 2px solid transparent; border-radius: 24px; font-size: .8rem; box-shadow: none; }
 html .palette-presets .palette-preset[aria-pressed="true"] { background: var(--soft); border-color: var(--accent); border-radius: 18px; }

@@ -150,7 +150,6 @@
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   [data-design="glass"] button[data-glass-hover] { background-image: radial-gradient(100px circle at var(--light-x, 50%) var(--light-y, 50%), #ffffff55, #ffd2f020 45%, transparent 75%) !important; }
   [data-design="glass"] [data-glass-hover].primary { background-image: radial-gradient(180px circle at var(--light-x) var(--light-y), #ffffff65, transparent 75%), linear-gradient(160deg, var(--glass-primary-top), var(--glass-primary-bottom)) !important; }
-  [data-design="glass"] .home-screen .brew-hero[data-glass-hover] { background-image: radial-gradient(180px circle at var(--light-x) var(--light-y), #ffffff65, transparent 75%) !important; }
   [data-design="glass"] .step-track button[data-glass-hover] { background-image: radial-gradient(80px circle at var(--light-x) var(--light-y), #ffffff55, transparent 75%), linear-gradient(var(--line), var(--line)) !important; background-size: auto, 100% 4px; background-position: center; background-repeat: no-repeat; }
   [data-design="glass"] .step-track button.done[data-glass-hover] { background-image: radial-gradient(80px circle at var(--light-x) var(--light-y), #ffffff55, transparent 75%), linear-gradient(var(--accent), var(--accent)) !important; }
 }
@@ -191,6 +190,11 @@
   background-image: radial-gradient(ellipse at 12% 0%, var(--glass-highlight), transparent 66%);
   color: var(--glass-hero-ink);
   box-shadow: inset 0 1px 1px var(--glass-highlight), inset 0 -1px 1px #ffffff30, 0 8px 24px var(--glass-shadow);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="glass"] .home-screen .brew-hero:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--glass-hero-surface) 92%, var(--accent));
+  }
 }
 [data-design="glass"] .brew-hero .hero-cup {
   display: grid;

@@ -10,7 +10,7 @@ import { DialSettings } from './DialSettings'
 import { SwipeToDelete } from './SwipeToDelete'
 import { ShotNote } from './ShotNote'
 import { ShotAdvice } from './ShotAdvice'
-import { ShotRating } from './ShotRating'
+import { ShotRating, ShotRatingSummary } from './ShotRating'
 import { packageForShot } from './packages'
 import { ShotDialog } from './ShotDialog'
 import { ShotForm } from './ShotForm'
@@ -361,7 +361,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
     const basket = data.baskets.find(entry => entry.id === shot.basket_id)
     const bean = data.beans?.find(bean => bean.id === shot.bean_id)
     return <SwipeToDelete key={shot.id} enabled={!item && shot.author_id === user && online} onDelete={() => void deleteShot(shot)}><article className="panel entry history-entry" tabIndex={0} aria-haspopup="dialog" aria-label={`Bezug von ${shot.author_name} öffnen`} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setSelectedShot(shot.id) } }} onClick={event => {
-      if ((event.target as Element).closest('button, a, input, select, textarea, summary, .shot-rating')) return
+      if ((event.target as Element).closest('button, a, input, select, textarea, summary')) return
       setSelectedShot(shot.id)
     }}>
       <div className="entry-summary">
@@ -375,7 +375,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
       {shot.note && <p className="shot-note">{shot.note}</p>}
       {shot.grind_advice && <p className="meta">Nächster Mahlgrad: {shot.grind_advice === 'coarser' ? 'Gröber' : shot.grind_advice === 'finer' ? 'Feiner' : shot.grind_target != null ? formatNumber(shot.grind_target) : ''}</p>}
       </div>}
-      <ShotRating value={shot.rating ?? null} editable={false} onChange={async () => {}} />
+      <ShotRatingSummary value={shot.rating ?? null} />
       </div>
 
       {item && <span className="status">{item.error || 'Wartet auf Synchronisierung'}</span>}

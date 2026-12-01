@@ -46,7 +46,7 @@ Für die Bohnenverwaltung auch `supabase/migrations/202611110003_beans.sql` auf 
 
 Bohnenfotos benötigen zusätzlich `supabase/migrations/202611110004_bean_photos.sql`. Der private Bucket `bean-photos` erlaubt Raummitgliedern Uploads und Zugriff auf Fotos ihres Raums. Beim Anlegen oder Bearbeiten einer Bohne können JPG-, PNG- oder WebP-Fotos bis 5 MB ausgewählt, ersetzt und entfernt werden. Geladene Bilder werden zusammen mit den Raumdaten für die Offline-Anzeige gespeichert.
 
-Optionale Sternebewertungen benötigen `supabase/migrations/202611120001_shot_ratings.sql`. Eigene synchronisierte Bezüge lassen sich online direkt auf Startseite und im Verlauf mit 1–5 Sternen bewerten; eine entfernte Bewertung bleibt `NULL`. Die bestehenden Autorenrechte gelten weiter.
+Optionale Sternebewertungen benötigen `supabase/migrations/202611120001_shot_ratings.sql`. Ein Klick auf die Sterne in einer Bezugskarte öffnet die Bezugsübersicht. Dort lassen sich eigene synchronisierte Bezüge online mit 1–5 Sternen bewerten. Eine entfernte Bewertung bleibt `NULL`. Die bestehenden Autorenrechte gelten weiter.
 
 ## Auf einem anderen PC weiterarbeiten
 
@@ -130,7 +130,7 @@ Vor Veröffentlichung dieser Ergänzung **zusätzlich** `supabase/migrations/202
 
 Unter **Einstellungen → Darstellung** stehen die Designs **Klassisch** (Standard) und **Glas** parallel zur Verfügung. Glas ergänzt schwebende Navigation, offene Einstellräder mit mittigem Messwert, abstrakten Glas-Lichtbögen, farbigem Skalenring und leuchtendem Griffpunkt sowie weichgezeichnete Hintergründe in Rosé, Flieder und Pfirsich. Auf Desktop sind Kopf- und Seitenleiste als getrennte, abgerundete Glasflächen gestaltet. Beide Designs unterstützen Hell, Dunkel und Automatisch. Die Designwahl wird pro Gerät gespeichert und schon vor dem App-Start angewendet, auch offline.
 
-Im Glas-Design folgen dezente Lichtreflexe der Maus auf allen aktiven Buttons, einschließlich Navigation und Symbolbuttons. Einstellräder und reine Kartenflächen bleiben ohne diesen Hovereffekt. Bei Touchbedienung und reduzierter Bewegung ist er deaktiviert.
+Im Glas-Design folgen dezente Lichtreflexe der Maus auf aktiven Navigations- und Symbolbuttons. Der große „Neuer Bezug“-Button ändert beim Hover in beiden Designs lediglich seine Hintergrundfarbe. Bei Touchbedienung und reduzierter Bewegung folgen die Lichtreflexe dem Zeiger nicht.
 
 Die Glas-Lichtbögen drehen sich dezent mit dem runden Einstellrad, während der Messwert mittig ausgerichtet bleibt. Die vertikalen Zahlenwalzen rollen beim Ziehen und bei Tastenbedienung dreidimensional. Bei reduzierter Bewegung entfallen diese Animationen.
 

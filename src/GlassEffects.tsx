@@ -16,7 +16,7 @@ export function GlassEffects() {
     }
     const move = (event: PointerEvent) => {
       if (!enabled.matches || event.pointerType !== 'mouse' || document.documentElement.dataset.design !== 'glass') { clear(); return }
-      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('button:enabled:not([aria-disabled="true"])') : null
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('button:enabled:not(.brew-hero):not([aria-disabled="true"])') : null
       if (active !== target) { clear(); active = target }
       if (!active) return
       x = event.clientX; y = event.clientY

@@ -311,6 +311,34 @@ async function login(page, email) {
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
 }
 
+async function checkQuietHero(page) {
+  const hero = page.locator('.brew-hero')
+  await hero.waitFor()
+  await page.mouse.move(0, 0)
+  const snapshot = () => hero.evaluate(async button => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await Promise.all(button.getAnimations({ subtree: true }).map(animation => animation.finished))
+    const style = getComputedStyle(button)
+    return {
+      background: style.backgroundColor,
+      image: style.backgroundImage,
+      radius: style.borderRadius,
+      shadow: style.boxShadow,
+      transform: style.transform,
+      icon: getComputedStyle(button.querySelector('.hero-cup')).transform,
+      plus: getComputedStyle(button.querySelector('b')).transform,
+      followsPointer: button.hasAttribute('data-glass-hover'),
+    }
+  })
+  const { background, ...atRest } = await snapshot()
+  await hero.hover({ position: { x: 35, y: 35 } })
+  const { background: hoverBackground, ...firstHover } = await snapshot()
+  assert.deepEqual(firstHover, atRest, 'Hover keeps the hero shape, highlights and icons in place')
+  assert.notEqual(hoverBackground, background, 'Hover gives subtle color feedback')
+  await hero.hover({ position: { x: 95, y: 35 } })
+  assert.deepEqual(await snapshot(), { background: hoverBackground, ...atRest })
+}
+
 try {
   const build = spawnSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', output, '--emptyOutDir'], {
     stdio: 'inherit',
@@ -386,6 +414,11 @@ try {
     assert.ok(!loadingRequests.some(call => call.path.endsWith('/beans')))
     assert.equal(await first.locator('.history-entry').count(), 10)
 
+    await first.locator('.history-entry').first().locator('.rating-star svg').first().tap({ timeout: 5000 })
+    await first.getByRole('dialog').waitFor({ timeout: 3000 })
+    await first.getByRole('button', { name: 'Übersicht schließen' }).click()
+    await first.getByRole('dialog').waitFor({ state: 'hidden' })
+
     const openHistory = page => page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verlauf', exact: true }).click()
     const waitForCards = (page, count) => page.waitForFunction(n => document.querySelectorAll('.history-entry').length === n, count)
     const loadMore = first.getByRole('button', { name: 'Mehr laden', exact: true })
@@ -430,14 +463,22 @@ try {
 
     await desktop.addInitScript(() => Object.defineProperty(window, 'IntersectionObserver', { value: undefined }))
     await login(second, 'alex@example.test')
+    for (const design of ['classic', 'glass']) {
+      await second.evaluate(value => { document.documentElement.dataset.design = value }, design)
+      await checkQuietHero(second)
+    }
     await openHistory(second)
     await waitForCards(second, 20)
+    await second.locator('.history-entry').first().locator('.rating-star svg').last().click()
+    await second.getByRole('dialog').waitFor({ timeout: 3000 })
+    await second.keyboard.press('Escape')
+    await second.getByRole('dialog').waitFor({ state: 'hidden' })
     const manual = second.getByRole('button', { name: 'Mehr laden', exact: true })
     await manual.scrollIntoViewIfNeeded()
     await waitForCards(second, 20)
     await manual.click()
     await waitForCards(second, 40)
-    console.log('Initial 10, single-row update, auto-load, search, retry, shifted offsets and manual fallback passed.')
+    console.log('Initial 10, single-row update, auto-load, search, retry, shifted offsets, manual fallback, star clicks and steady hero hover passed.')
   } else {
   await Promise.all([login(first, 'alex@example.test'), login(second, 'sam@example.test')])
   const navigationContext = await browser.newContext(devices['iPhone 13'])
@@ -731,14 +772,17 @@ try {
   assert.equal(shots[0].basket_id, basket.id)
   assert.equal(shots[0].author_name, 'Alex')
   await first.locator('.entry-author').filter({ hasText: 'Alex' }).waitFor()
-  assert.equal(await second.getByRole('button', { name: '5 Sterne', exact: true }).isDisabled(), true)
-  assert.equal(await first.getByRole('button', { name: '5 Sterne', exact: true }).isDisabled(), true, 'History rating is read-only')
-  await first.locator('.entry-copy').first().click()
+  await second.locator('.history-entry').first().locator('.rating-star svg').last().click()
+  assert.equal(await second.getByRole('dialog').getByRole('button', { name: '5 Sterne', exact: true }).isDisabled(), true)
+  await second.keyboard.press('Escape')
+  await second.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await first.locator('.history-entry').first().locator('.rating-row button').count(), 0)
+  await first.locator('.history-entry').first().locator('.rating-star svg').last().tap()
   await first.getByRole('dialog').getByRole('button', { name: '5 Sterne', exact: true }).click()
   await first.getByRole('dialog').getByText('5 von 5 Sternen', { exact: true }).waitFor()
   assert.equal(shots[0].rating, 5)
   await first.reload(); await openPersonalSettings(first)
-  await first.getByText('5 von 5 Sternen', { exact: true }).waitFor()
+  await first.getByRole('img', { name: '5 von 5 Sternen', exact: true }).waitFor()
   await first.locator('.entry-copy').first().click()
   await first.getByRole('dialog').getByRole('button', { name: '1 Stern', exact: true }).click()
   await first.getByRole('dialog').getByText('1 von 5 Sternen', { exact: true }).waitFor()
@@ -1734,12 +1778,7 @@ try {
   await hoverPage.getByRole('button', { name: 'Einstellungen', exact: true }).click(); await openPersonalSettings(hoverPage)
   await hoverPage.getByRole('button', { name: 'Glas', exact: true }).click()
   await hoverPage.getByRole('button', { name: 'Start', exact: true }).click()
-  const hero = hoverPage.locator('.brew-hero')
-  await hero.hover({ position: { x: 35, y: 35 } })
-  await hoverPage.waitForFunction(() => document.querySelector('.brew-hero')?.hasAttribute('data-glass-hover'))
-  const lightBefore = await hero.evaluate(el => el.style.getPropertyValue('--light-x'))
-  await hero.hover({ position: { x: 95, y: 35 } })
-  await hoverPage.waitForFunction(previous => document.querySelector('.brew-hero')?.style.getPropertyValue('--light-x') !== previous, lightBefore)
+  await checkQuietHero(hoverPage)
   await hoverPage.screenshot({ path: 'tests/glass-hover.png', animations: 'disabled' })
   const navHover = hoverPage.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verlauf', exact: true })
   await navHover.hover()
