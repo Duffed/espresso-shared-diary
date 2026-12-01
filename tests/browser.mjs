@@ -31,6 +31,7 @@ let lostAcknowledgement = false
 let writeAttempts = 0
 let rejectDeletion = false
 const loadingRequests = []
+let failHistoryOffset
 
 function visibleShots() {
   return shots.filter(shot => !shot.deleted_at)
@@ -105,6 +106,11 @@ const server = createServer(async (request, response) => {
       if (path.endsWith('/rpc/diary_history')) {
         const f = await body(request)
         requestLog.pageLimit = f.page_limit
+        requestLog.pageOffset = f.page_offset
+        if (failHistoryOffset === f.page_offset) {
+          failHistoryOffset = undefined
+          return reply(response, { message: 'Testfehler beim Nachladen' }, 400)
+        }
         const rows = visibleShots().filter(shot => {
           const bean = beans.find(b => b.id === shot.bean_id)
           const haystack = fold([bean?.name, bean?.roaster, shot.author_name, shot.profile].filter(Boolean).join(' '))
@@ -380,18 +386,58 @@ try {
     assert.ok(!loadingRequests.some(call => call.path.endsWith('/beans')))
     assert.equal(await first.locator('.history-entry').count(), 10)
 
-    await first.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verlauf', exact: true }).click()
-    await first.getByRole('button', { name: 'Nächste Seite' }).waitFor()
-    assert.equal(await first.locator('.history-entry').count(), 20)
-    await first.getByRole('button', { name: 'Nächste Seite' }).click()
-    await first.waitForFunction(() => document.querySelectorAll('.history-entry').length === 20)
-    await first.getByRole('button', { name: 'Nächste Seite' }).click()
-    await first.waitForFunction(() => document.querySelectorAll('.history-entry').length === 6)
-    assert.ok(loadingRequests.filter(call => call.path.endsWith('/diary_history')).every(call => call.pageLimit === 21))
+    const openHistory = page => page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verlauf', exact: true }).click()
+    const waitForCards = (page, count) => page.waitForFunction(n => document.querySelectorAll('.history-entry').length === n, count)
+    const loadMore = first.getByRole('button', { name: 'Mehr laden', exact: true })
+    const historyCalls = () => loadingRequests.filter(call => call.path.endsWith('/diary_history'))
+    const offsets = () => historyCalls().map(call => call.pageOffset)
+    const dates = () => first.locator('.history-entry time').evaluateAll(nodes => nodes.map(node => node.dateTime))
+    await openHistory(first)
+    await waitForCards(first, 20)
+    assert.deepEqual(offsets(), [0])
+    const initialDates = await dates()
+    await loadMore.scrollIntoViewIfNeeded()
+    await waitForCards(first, 40)
+    assert.deepEqual(offsets(), [0, 20])
+    assert.deepEqual((await dates()).slice(0, 20), initialDates)
     await first.getByRole('searchbox').fill('alteres einzelprofil')
     await first.locator('.history-entry').filter({ hasText: 'Älteres Einzelprofil' }).waitFor()
-    assert.equal(await first.locator('.history-entry').count(), 1)
-    console.log('Initial 10, one updated row, cached beans and server-side history pagination/search passed.')
+    await waitForCards(first, 1)
+    assert.equal(await loadMore.count(), 0)
+    await first.getByRole('searchbox').fill('')
+    await waitForCards(first, 20)
+
+    failHistoryOffset = 20
+    await loadMore.scrollIntoViewIfNeeded()
+    const retry = first.getByRole('button', { name: 'Erneut versuchen', exact: true })
+    await retry.waitFor()
+    await waitForCards(first, 20)
+    await retry.click()
+    await waitForCards(first, 40)
+
+    // Simulate an insert that shifted the offsets before its realtime event arrived.
+    const beforeInsert = offsets().length
+    shots.push(makeShot(46, 'Beim Scrollen hinzugefügt'))
+    await loadMore.scrollIntoViewIfNeeded()
+    await waitForCards(first, 47)
+    assert.deepEqual(offsets().slice(beforeInsert), [40, 0, 20, 40])
+    assert.deepEqual(await dates(), visibleShots().map(shot => shot.brewed_at))
+    assert.equal(await loadMore.count(), 0)
+    assert.ok(historyCalls().every(call => call.pageLimit === 21))
+    await first.locator('.history-card-block').last().scrollIntoViewIfNeeded()
+    await first.waitForFunction(() => !document.querySelector('.history-card-block')
+      .firstElementChild.checkVisibility({ contentVisibilityAuto: true }))
+
+    await desktop.addInitScript(() => Object.defineProperty(window, 'IntersectionObserver', { value: undefined }))
+    await login(second, 'alex@example.test')
+    await openHistory(second)
+    await waitForCards(second, 20)
+    const manual = second.getByRole('button', { name: 'Mehr laden', exact: true })
+    await manual.scrollIntoViewIfNeeded()
+    await waitForCards(second, 20)
+    await manual.click()
+    await waitForCards(second, 40)
+    console.log('Initial 10, single-row update, auto-load, search, retry, shifted offsets and manual fallback passed.')
   } else {
   await Promise.all([login(first, 'alex@example.test'), login(second, 'sam@example.test')])
   const navigationContext = await browser.newContext(devices['iPhone 13'])

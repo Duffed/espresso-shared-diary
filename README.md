@@ -176,6 +176,6 @@ Passwortfreie QR-Gastlinks: Migration 202611220002_guest_links.sql ausführen. A
 
 Bohnen → Verbrauch: Ein Klick auf die gesamte verbrauchte Kaffeemenge klappt die Summen pro Person über alle Bohnen auf. Zeitraum- und Packungsfilter gelten auch für diese Aufteilung.
 
-Die Startseite lädt die zehn neuesten Bezüge. Der Verlauf lädt 20 Bezüge pro Seite und sucht auch in noch nicht geladenen Seiten. Offline stehen die zuletzt geladenen Verlaufsseiten und die lokal gespeicherten Bezüge zur Verfügung.
+Die Startseite lädt die zehn neuesten Bezüge. Der Verlauf zeigt zunächst 20 Bezüge und lädt beim Scrollen oder über „Mehr laden“ weitere Blöcke mit je 20 Bezügen. Die Online-Suche durchsucht den gesamten Verlauf. Offline sind die gespeicherten Verlaufsblöcke und lokalen Bezüge verfügbar.
 
 Vor dem Veröffentlichen dieses Stands die Supabase-Migration `202612010001_diary_loading.sql` anwenden. Sie stellt die Abfragen für die Verlaufssuche, die Filterauswahl und die Vorbereitung neuer Bezüge bereit.

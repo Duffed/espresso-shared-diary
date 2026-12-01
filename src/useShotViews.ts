@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   cacheShotView, cachedHistory, cachedShotView, homeShotLimit, loadBrewContext, loadHistoryOptions,
-  loadHistoryPage, loadRecentShots, loadUsageShots,
+  loadRecentShots, loadUsageShots,
 } from './data'
+import { useHistoryFeed } from './useHistoryFeed'
 import type { HistoryFilter, HistoryOptions } from './historyQuery'
 import type { Shot, UsageShot } from './model'
 import { errorText } from './ui'
@@ -73,7 +74,7 @@ function useShotView<T extends UsageShot>(
   }
 }
 
-export function useShotViews(user: string, room: string, online: boolean, filter: HistoryFilter, page: number,
+export function useShotViews(user: string, room: string, online: boolean, filter: HistoryFilter,
   homeOpen: boolean, historyOpen: boolean, brewSession: string | undefined, beansOpen: boolean, optionsRequested: boolean) {
   const [recent, setRecent] = useState<Shot[]>()
   const recentRef = useRef<Shot[] | undefined>(undefined)
@@ -127,11 +128,7 @@ export function useShotViews(user: string, room: string, online: boolean, filter
     if (online && homeOpen) void refreshRecent()
   }, [homeOpen, online, refreshRecent])
 
-  const unfiltered = !Object.values(filter).some(value => value.trim())
-  const historyKey = unfiltered ? 'history:' + page : 'search:' + JSON.stringify([page, filter])
-  const requestHistory = useCallback((signal: AbortSignal) => loadHistoryPage(room, filter, page, signal), [filter, page, room])
-  const history = useShotView(user, room, historyKey, historyOpen, online, revision, requestHistory,
-    { cache: unfiltered, delay: filter.search ? 220 : 0 })
+  const history = useHistoryFeed(user, room, filter, historyOpen, online, revision)
   const requestBrew = useCallback(async (signal: AbortSignal) => ({ shots: await loadBrewContext(room, signal) }), [room])
   const brew = useShotView(user, room, 'brew', Boolean(brewSession), online, revision, requestBrew, { session: brewSession })
   const requestUsage = useCallback(async (signal: AbortSignal) => ({ shots: await loadUsageShots(room, signal) }), [room])

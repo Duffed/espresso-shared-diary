@@ -15,12 +15,13 @@ import { packageForShot } from './packages'
 import { ShotDialog } from './ShotDialog'
 import { ShotForm } from './ShotForm'
 import { HistoryFilters } from './HistoryFilters'
+import { HistoryCards, HistoryLoadMore } from './HistoryList'
 import { useRoomNavigation } from './useRoomNavigation'
 import { useScrollHeader } from './useScrollHeader'
 import { emptyHistoryFilter, filterHistory, historyOptions } from './historyQuery'
 import { useRoomData } from './useRoomData'
 import { mergeShots, useShotViews } from './useShotViews'
-import { api, cachedRooms, configured, historyPageSize, homeShotLimit, loadRooms, type RoomPart,
+import { api, cachedRooms, configured, homeShotLimit, loadRooms, type RoomPart,
   pendingShots, removePending, savePending, syncPending } from './data'
 import { DiaryError, formatNumber, grinderName, validateRoomPassword, type Pending, type Room, type Shot, type ShotFields } from './model'
 import { errorText, Notice } from './ui'
@@ -160,7 +161,6 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const [selectedShot, setSelectedShot] = useState<string | null>(null)
   useEffect(() => { setSelectedShot(null); document.getElementById('root')?.scrollTo({ top: 0 }) }, [page, form])
   const [historyFilter, setHistoryFilter] = useState({ ...emptyHistoryFilter })
-  const [historyIndex, setHistoryIndex] = useState(0)
   const [historyOptionsRequested, setHistoryOptionsRequested] = useState(false)
   const historyOpen = !form && page === 'history'
   const beansOpen = !form && page === 'beans'
@@ -168,7 +168,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
     useRoomData(user, room, online, !form && page === 'settings' && !guest, Boolean(form || beansOpen))
   const canWrite = !guest || data?.room.guests_can_write === true
   const brewSession = form ? formToken ?? 'open' : undefined
-  const views = useShotViews(user, room, online, historyFilter, historyIndex, !form && page === 'home',
+  const views = useShotViews(user, room, online, historyFilter, !form && page === 'home',
     historyOpen, brewSession, beansOpen, historyOptionsRequested)
   const [preparedForm, setPreparedForm] = useState<string>()
   useEffect(() => {
@@ -340,20 +340,72 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const homeShots = visible(mergeShots(recentShots, localShots)).slice(0, homeShotLimit)
   const offlineHistory = historyOpen && !online
     ? filterHistory(mergeShots(views.offlineHistory, mergeShots(data.shots, recentShots)), data.beans ?? [], historyFilter) : []
-  const historyOffset = historyIndex * historyPageSize
-  const historyLocal = historyOpen && historyIndex === 0 ? filterHistory(localShots, data.beans ?? [], historyFilter) : []
+  const historyLocal = historyOpen ? filterHistory(localShots, data.beans ?? [], historyFilter) : []
   const historyShots = historyOpen ? visible(mergeShots(online
-    ? views.history.result?.shots ?? [] : offlineHistory.slice(historyOffset, historyOffset + historyPageSize), historyLocal)) : []
-  const moreHistory = online ? views.history.result?.more : offlineHistory.length > historyOffset + historyPageSize
+    ? views.history.result?.shots ?? [] : offlineHistory.slice(0, views.history.offlineLimit), historyLocal)) : []
+  const moreHistory = online ? views.history.result?.more : offlineHistory.length > views.history.offlineLimit
   const cards = historyOpen ? historyShots : homeShots
   const brewContext = views.brew.result?.shots ?? []
   const brewShots = form ? visible(mergeShots(online ? brewContext : mergeShots(brewContext, recentShots), validLocalShots)) : []
   const storedUsage = beansOpen ? views.usage.result?.shots ?? (!online ? data.shots : []) : []
   const usageShots = visible([...storedUsage, ...validLocalShots.filter(shot => !storedUsage.some(item => item.id === shot.id))])
-  function changeHistoryPage(index: number) {
+  function changeHistoryFilter(value: typeof historyFilter) {
     setSelectedShot(null)
-    setHistoryIndex(index)
+    views.history.reset()
+    setHistoryFilter(value)
     document.getElementById('root')?.scrollTo({ top: 0 })
+  }
+  const renderCard = (shot: Shot) => {
+    const item = queued.find(entry => entry.shot.id === shot.id)
+    const grinder = data.grinders.find(entry => entry.id === shot.grinder_id)
+    const basket = data.baskets.find(entry => entry.id === shot.basket_id)
+    const bean = data.beans?.find(bean => bean.id === shot.bean_id)
+    return <SwipeToDelete key={shot.id} enabled={!item && shot.author_id === user && online} onDelete={() => void deleteShot(shot)}><article className="panel entry history-entry" tabIndex={0} aria-haspopup="dialog" aria-label={`Bezug von ${shot.author_name} öffnen`} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setSelectedShot(shot.id) } }} onClick={event => {
+      if ((event.target as Element).closest('button, a, input, select, textarea, summary, .shot-rating')) return
+      setSelectedShot(shot.id)
+    }}>
+      <div className="entry-summary">
+        <div className="entry-heading"><div className="entry-title"><h3>{bean?.name || shot.profile || 'Espresso'}</h3><span className="entry-author"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="8" r="3" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></svg>{shot.author_name}</span></div><span className="entry-date" title={timestamp.format(new Date(shot.brewed_at))}><CalendarIcon /><time dateTime={shot.brewed_at}>{shortTimestamp.format(new Date(shot.brewed_at))}</time></span></div>
+        <div className="entry-photo">{bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol" aria-hidden="true"><Cup /></span>}</div>
+        <div className="entry-copy">
+          <p className="meta entry-byline entry-settings"><span title="Mahlgrad" aria-label={`Mahlgrad: ${shot.grind == null ? 'nicht angegeben' : formatNumber(shot.grind)}`}><GrindIcon />{shot.grind == null ? '–' : formatNumber(shot.grind)}</span><span title="Profil"><ProfileIcon />{shot.profile || 'Ohne Profil'}</span>{shot.max_pressure != null && <span title="Maximaldruck" aria-label={`Maximaldruck: ${formatNumber(shot.max_pressure)} bar`}><PressureIcon />{formatNumber(shot.max_pressure)} bar</span>}</p>
+          <p className="entry-recipe"><span aria-label="Dosis"><BasketIcon />{shot.dose == null ? '–' : formatNumber(shot.dose)} <small>g</small></span><span className="recipe-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span><span aria-label="Output"><Cup />{shot.output == null ? '–' : formatNumber(shot.output)} <small>g</small></span><span className="recipe-divider" aria-hidden="true">·</span><span aria-label="Laufzeit"><TimerIcon />{shot.duration == null ? '–' : formatNumber(shot.duration)} <small>s</small></span></p>
+        </div>
+      {(shot.note || shot.grind_advice) && <div className="entry-feedback">
+      {shot.note && <p className="shot-note">{shot.note}</p>}
+      {shot.grind_advice && <p className="meta">Nächster Mahlgrad: {shot.grind_advice === 'coarser' ? 'Gröber' : shot.grind_advice === 'finer' ? 'Feiner' : shot.grind_target != null ? formatNumber(shot.grind_target) : ''}</p>}
+      </div>}
+      <ShotRating value={shot.rating ?? null} editable={false} onChange={async () => {}} />
+      </div>
+
+      {item && <span className="status">{item.error || 'Wartet auf Synchronisierung'}</span>}
+      {selectedShot === shot.id && <ShotDialog image={bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol"><BeanIcon /></span>} title={bean?.name || shot.profile || 'Espresso'} onClose={() => setSelectedShot(null)}>
+        <p className="meta shot-dialog-line"><CalendarIcon /><span>{shot.author_name} · {timestamp.format(new Date(shot.brewed_at))}</span></p>
+        <dl className="shot-dialog-values">{[
+          ['Kaffeemenge', <BasketIcon />, shot.dose == null ? '–' : formatNumber(shot.dose) + ' g'],
+          ['Output', <Cup />, shot.output == null ? '–' : formatNumber(shot.output) + ' g'],
+          ['Laufzeit', <TimerIcon />, shot.duration == null ? '–' : formatNumber(shot.duration) + ' s'],
+          ['Mahlgrad', <GrindIcon />, shot.grind == null ? '–' : formatNumber(shot.grind)],
+          ['Profil', <ProfileIcon />, shot.profile || 'Ohne Profil'],
+        ].map(([label, icon, value]) => <div key={String(label)}><dt>{icon}{label}</dt><dd>{value}</dd></div>)}</dl>
+        {shot.max_pressure != null && <p className="shot-dialog-line"><PressureIcon /><span>Maximaldruck: {formatNumber(shot.max_pressure)} bar</span></p>}
+        <ShotNote key={"note-" + shot.id} note={shot.note} own={shot.author_id === user} available={canWrite && online && !item} onSave={note => updateFeedback(shot, { note })} />
+        {shot.grind_advice && <p>Nächster Mahlgrad: {shot.grind_advice === 'coarser' ? 'Gröber' : shot.grind_advice === 'finer' ? 'Feiner' : shot.grind_target != null ? formatNumber(shot.grind_target) : ''}</p>}
+        <ShotRating value={shot.rating ?? null} editable={shot.author_id === user && canWrite && online && !item} onChange={rating => updateFeedback(shot, { rating })} />
+        {shot.bean_id && grinder && <ShotAdvice key={"advice-" + shot.id} shot={shot} grinder={grinder} editable={shot.author_id === user && online && !item} onSave={fields => updateFeedback(shot, fields)} />}
+        {item && <p className="status">{item.error || 'Wartet auf Synchronisierung'}</p>}
+        <div className="entry-detail-body">
+        <div className="entry-detail-info">
+        {shot.temperature != null && <p className="meta">Temperatur: {formatNumber(shot.temperature)} °C</p>}
+        {(grinder || basket) && <p className="meta equipment-line">{[
+          grinder && grinderName(grinder),
+          basket && basket.name,
+        ].filter(Boolean).join(' / ')}</p>}
+        </div>
+        {!item && shot.author_id === user && online && <div className="actions entry-detail-actions"><button className="quiet" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => { setSelectedShot(null); setForm(shot) }}><EditIcon /></button><button className="quiet delete-shot" aria-label="Bezug löschen" title="Löschen" onClick={() => { setSelectedShot(null); void deleteShot(shot) }}><TrashIcon /></button></div>}
+        {item?.error && <button className="quiet" onClick={() => void discardPending(item)}>Lokalen Eintrag verwerfen</button>}
+      </div></ShotDialog>}
+    </article></SwipeToDelete>
   }
   return <div className="room-view">
     {!form && page !== 'home' && <h1 className="page-title">{({ history: 'Verlauf', beans: 'Bohnen', settings: 'Einstellungen' })[page]}</h1>}
@@ -389,74 +441,20 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
     </>)}
     {page === 'settings' && <><Appearance /><DialSettings user={user} />{online && !guest ? <Admin data={data} refresh={refreshSettings} admin={admin} /> : <p className="panel">Zum Ändern der Einstellungen brauchst du eine Internetverbindung.</p>}</>}
     {(page === 'history' || page === 'home') && <>
-      {historyOpen && <HistoryFilters value={historyFilter} onChange={value => { setHistoryFilter(value); changeHistoryPage(0) }} onExpand={() => setHistoryOptionsRequested(true)}
+      {historyOpen && <HistoryFilters value={historyFilter} onChange={changeHistoryFilter} onExpand={() => setHistoryOptionsRequested(true)}
         options={views.options ?? historyOptions(mergeShots(historyShots, recentShots))} beans={data.beans ?? []} count={historyShots.length} />}
-      {historyOpen && <Notice>{views.history.error}</Notice>}
-      {historyOpen && views.history.error && <button onClick={views.history.retry}>Erneut versuchen</button>}
       <section className="chronicle">
         {historyOpen && online && !views.history.result && !views.history.error && <p className="meta" role="status">Verlauf wird geladen …</p>}
         {historyOpen && !online && <p className="meta">Offline sind nur gespeicherte Bezüge verfügbar.</p>}
-        {historyOpen && views.history.result && cards.length === 0 && <p className="empty">Keine Bezüge gefunden.</p>}
+        {historyOpen && (views.history.result || !online) && cards.length === 0 && <p className="empty">Keine Bezüge gefunden.</p>}
         {page === 'home' && (views.recent || !online) && cards.length === 0 && <div className="panel empty"><Cup /><p>In diesem Raum gibt es noch keine Bezüge.</p>
           {canWrite && <button onClick={() => setForm(true)}>Ersten Bezug erfassen</button>}</div>}
-        {cards.map(shot => {
-          const item = queued.find(entry => entry.shot.id === shot.id)
-          const grinder = data.grinders.find(entry => entry.id === shot.grinder_id)
-          const basket = data.baskets.find(entry => entry.id === shot.basket_id)
-          const bean = data.beans?.find(bean => bean.id === shot.bean_id)
-          return <SwipeToDelete key={shot.id} enabled={!item && shot.author_id === user && online} onDelete={() => void deleteShot(shot)}><article className="panel entry history-entry" tabIndex={0} aria-haspopup="dialog" aria-label={`Bezug von ${shot.author_name} öffnen`} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setSelectedShot(shot.id) } }} onClick={event => {
-            if ((event.target as Element).closest('button, a, input, select, textarea, summary, .shot-rating')) return
-            setSelectedShot(shot.id)
-          }}>
-            <div className="entry-summary">
-              <div className="entry-heading"><div className="entry-title"><h3>{bean?.name || shot.profile || 'Espresso'}</h3><span className="entry-author"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="8" r="3" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></svg>{shot.author_name}</span></div><span className="entry-date" title={timestamp.format(new Date(shot.brewed_at))}><CalendarIcon /><time dateTime={shot.brewed_at}>{shortTimestamp.format(new Date(shot.brewed_at))}</time></span></div>
-              <div className="entry-photo">{bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol" aria-hidden="true"><Cup /></span>}</div>
-              <div className="entry-copy">
-                <p className="meta entry-byline entry-settings"><span title="Mahlgrad" aria-label={`Mahlgrad: ${shot.grind == null ? 'nicht angegeben' : formatNumber(shot.grind)}`}><GrindIcon />{shot.grind == null ? '–' : formatNumber(shot.grind)}</span><span title="Profil"><ProfileIcon />{shot.profile || 'Ohne Profil'}</span>{shot.max_pressure != null && <span title="Maximaldruck" aria-label={`Maximaldruck: ${formatNumber(shot.max_pressure)} bar`}><PressureIcon />{formatNumber(shot.max_pressure)} bar</span>}</p>
-                <p className="entry-recipe"><span aria-label="Dosis"><BasketIcon />{shot.dose == null ? '–' : formatNumber(shot.dose)} <small>g</small></span><span className="recipe-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span><span aria-label="Output"><Cup />{shot.output == null ? '–' : formatNumber(shot.output)} <small>g</small></span><span className="recipe-divider" aria-hidden="true">·</span><span aria-label="Laufzeit"><TimerIcon />{shot.duration == null ? '–' : formatNumber(shot.duration)} <small>s</small></span></p>
-              </div>
-            {(shot.note || shot.grind_advice) && <div className="entry-feedback">
-            {shot.note && <p className="shot-note">{shot.note}</p>}
-            {shot.grind_advice && <p className="meta">Nächster Mahlgrad: {shot.grind_advice === 'coarser' ? 'Gröber' : shot.grind_advice === 'finer' ? 'Feiner' : shot.grind_target != null ? formatNumber(shot.grind_target) : ''}</p>}
-            </div>}
-            <ShotRating value={shot.rating ?? null} editable={false} onChange={async () => {}} />
-            </div>
-
-            {item && <span className="status">{item.error || 'Wartet auf Synchronisierung'}</span>}
-            {selectedShot === shot.id && <ShotDialog image={bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol"><BeanIcon /></span>} title={bean?.name || shot.profile || 'Espresso'} onClose={() => setSelectedShot(null)}>
-              <p className="meta shot-dialog-line"><CalendarIcon /><span>{shot.author_name} · {timestamp.format(new Date(shot.brewed_at))}</span></p>
-              <dl className="shot-dialog-values">{[
-                ['Kaffeemenge', <BasketIcon />, shot.dose == null ? '–' : formatNumber(shot.dose) + ' g'],
-                ['Output', <Cup />, shot.output == null ? '–' : formatNumber(shot.output) + ' g'],
-                ['Laufzeit', <TimerIcon />, shot.duration == null ? '–' : formatNumber(shot.duration) + ' s'],
-                ['Mahlgrad', <GrindIcon />, shot.grind == null ? '–' : formatNumber(shot.grind)],
-                ['Profil', <ProfileIcon />, shot.profile || 'Ohne Profil'],
-              ].map(([label, icon, value]) => <div key={String(label)}><dt>{icon}{label}</dt><dd>{value}</dd></div>)}</dl>
-              {shot.max_pressure != null && <p className="shot-dialog-line"><PressureIcon /><span>Maximaldruck: {formatNumber(shot.max_pressure)} bar</span></p>}
-              <ShotNote key={"note-" + shot.id} note={shot.note} own={shot.author_id === user} available={canWrite && online && !item} onSave={note => updateFeedback(shot, { note })} />
-              {shot.grind_advice && <p>Nächster Mahlgrad: {shot.grind_advice === 'coarser' ? 'Gröber' : shot.grind_advice === 'finer' ? 'Feiner' : shot.grind_target != null ? formatNumber(shot.grind_target) : ''}</p>}
-              <ShotRating value={shot.rating ?? null} editable={shot.author_id === user && canWrite && online && !item} onChange={rating => updateFeedback(shot, { rating })} />
-              {shot.bean_id && grinder && <ShotAdvice key={"advice-" + shot.id} shot={shot} grinder={grinder} editable={shot.author_id === user && online && !item} onSave={fields => updateFeedback(shot, fields)} />}
-              {item && <p className="status">{item.error || 'Wartet auf Synchronisierung'}</p>}
-              <div className="entry-detail-body">
-              <div className="entry-detail-info">
-              {shot.temperature != null && <p className="meta">Temperatur: {formatNumber(shot.temperature)} °C</p>}
-              {(grinder || basket) && <p className="meta equipment-line">{[
-                grinder && grinderName(grinder),
-                basket && basket.name,
-              ].filter(Boolean).join(' / ')}</p>}
-              </div>
-              {!item && shot.author_id === user && online && <div className="actions entry-detail-actions"><button className="quiet" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => { setSelectedShot(null); setForm(shot) }}><EditIcon /></button><button className="quiet delete-shot" aria-label="Bezug löschen" title="Löschen" onClick={() => { setSelectedShot(null); void deleteShot(shot) }}><TrashIcon /></button></div>}
-              {item?.error && <button className="quiet" onClick={() => void discardPending(item)}>Lokalen Eintrag verwerfen</button>}
-            </div></ShotDialog>}
-          </article></SwipeToDelete>
-        })}
+        {historyOpen ? <HistoryCards shots={cards} selected={selectedShot} renderCard={renderCard} /> : cards.map(renderCard)}
       </section>
-      {historyOpen && (historyIndex > 0 || moreHistory) && <nav className="history-pagination actions" aria-label="Verlaufsseiten">
-        <button type="button" disabled={historyIndex === 0 || views.history.loading} onClick={() => changeHistoryPage(historyIndex - 1)}>Vorherige Seite</button>
-        <span aria-live="polite">Seite {historyIndex + 1}</span>
-        <button type="button" disabled={!moreHistory || views.history.loading} onClick={() => changeHistoryPage(historyIndex + 1)}>Nächste Seite</button>
-      </nav>}
+      {historyOpen && (views.history.error ? <div className="history-load-more">
+        <Notice>{views.history.error}</Notice>
+        <button type="button" onClick={views.history.retry}>Erneut versuchen</button>
+      </div> : <HistoryLoadMore more={Boolean(moreHistory)} loading={views.history.loading} loadMore={views.history.loadMore} />)}
     </>}
     <button type="button" className="primary quick-brew" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span aria-hidden="true">＋</span> Neuer Bezug</button>
 

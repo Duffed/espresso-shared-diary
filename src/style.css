@@ -618,8 +618,16 @@ html:has(.top) { overscroll-behavior: none; }
 .profile-options > button > svg { width: 20px; height: 20px; }
 .profile-options > button[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); }
 .history-filters { margin-bottom: 1rem; }
-.history-pagination { justify-content: center; margin-top: 1rem; }
-.history-pagination > span { color: var(--muted); font-size: .85rem; }
+.history-load-more { justify-content: center; margin-top: 1rem; }
+.history-load-more > span { color: var(--muted); font-size: .85rem; }
+.history-card-block { display: grid; gap: .9rem; }
+@supports (content-visibility: auto) {
+  .history-card-block:not([data-active]) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(var(--history-block-length) * 142px);
+    overflow-clip-margin: 16px;
+  }
+}
 .history-search-row { display: flex; align-items: center; gap: .5rem; }
 .history-search-row input { min-width: 0; flex: 1; }
 .history-filter-toggle { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; flex: none; position: relative; }

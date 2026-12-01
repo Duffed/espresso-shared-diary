@@ -209,7 +209,8 @@ export async function loadHistoryPage(room: string, filter: HistoryFilter, page:
   }).order('brewed_at', { ascending: false }).order('id').abortSignal(signal)
   if (result.error) throw result.error
   const rows = result.data as unknown as Shot[]
-  return { shots: rows.slice(0, historyPageSize), more: rows.length > historyPageSize }
+  const nextId = rows.at(historyPageSize)?.id
+  return { shots: rows.slice(0, historyPageSize), more: Boolean(nextId), nextId }
 }
 
 export async function loadHistoryOptions(room: string, signal: AbortSignal) {

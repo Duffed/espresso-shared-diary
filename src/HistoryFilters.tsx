@@ -21,6 +21,6 @@ export function HistoryFilters({ value, onChange, onExpand, options, beans, coun
       <label>Von<input type="date" value={value.from} onChange={event => update('from', event.target.value)} /></label>
       <label>Bis<input type="date" value={value.to} onChange={event => update('to', event.target.value)} /></label>
     </div>
-    <div className="history-filter-status"><small role="status">{count} {count === 1 ? 'Bezug' : 'Bezüge'} auf dieser Seite</small>{active > 0 && <button type="button" className="quiet" onClick={() => onChange({ ...emptyHistoryFilter })}>Filter zurücksetzen</button>}</div>
+    <div className="history-filter-status"><small role="status">{count} {count === 1 ? 'Bezug' : 'Bezüge'} geladen</small>{active > 0 && <button type="button" className="quiet" onClick={() => onChange({ ...emptyHistoryFilter })}>Filter zurücksetzen</button>}</div>
   </section>
 }
