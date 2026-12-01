@@ -1,6 +1,6 @@
-import type { Shot } from './model.ts'
+import type { UsageShot } from './model.ts'
 
-export function consumption(shots: Shot[]) {
+export function consumption(shots: UsageShot[]) {
   const beans = new Map<string, { id: string; grams: number; count: number; people: Map<string, { id: string; name: string; grams: number; count: number }> }>()
   const people = new Map<string, { id: string; name: string; grams: number; count: number }>()
   let missingDose = 0

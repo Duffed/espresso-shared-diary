@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import { packageStock } from './packages'
 import { consumption } from './consumption'
-import { formatNumber, type BeanPackage, type PackageAdjustment, type Bean, type Shot } from './model'
+import { formatNumber, type BeanPackage, type PackageAdjustment, type Bean, type UsageShot } from './model'
 
 const colors = ['#397f78', '#b87946', '#8b7396', '#6f8051', '#b55e60', '#647e9b']
-export function Consumption({ shots, beans, pendingIds, packages = [], adjustments = [], onEditPackage, onDeletePackage }: { shots: Shot[]; beans: Bean[]; pendingIds: string[]; packages?: BeanPackage[]; adjustments?: PackageAdjustment[]; onEditPackage?: (pack: BeanPackage) => void; onDeletePackage?: (pack: BeanPackage) => void }) {
+export function Consumption({ shots, beans, pendingIds, packages = [], adjustments = [], onEditPackage, onDeletePackage }: { shots: UsageShot[]; beans: Bean[]; pendingIds: string[]; packages?: BeanPackage[]; adjustments?: PackageAdjustment[]; onEditPackage?: (pack: BeanPackage) => void; onDeletePackage?: (pack: BeanPackage) => void }) {
   const [showPeople, setShowPeople] = useState(false)
   const peopleId = useId()
   const [days, setDays] = useState(0)

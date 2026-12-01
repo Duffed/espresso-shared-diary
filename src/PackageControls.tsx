@@ -1,7 +1,7 @@
 import { AdjustIcon, EditIcon, TrashIcon } from './Icons'
 import { useEffect, useRef, useState } from 'react'
 import { api } from './data'
-import { decimal, DiaryError, formatNumber, type Bean, type BeanPackage, type RoomData } from './model'
+import { decimal, DiaryError, formatNumber, type Bean, type BeanPackage, type BeanData } from './model'
 import { packageStock } from './packages'
 import { errorText, Notice } from './ui'
 
@@ -9,7 +9,7 @@ export const localTime = (date = new Date()) => new Date(date.getTime() - date.g
 export function PackageAmount({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return <div className="package-amount"><div className="package-presets" role="group" aria-label="Packungsgröße">{[250, 500, 1000].map(grams => <button type="button" key={grams} aria-pressed={Number(value) === grams} onClick={() => onChange(String(grams))}>{grams === 1000 ? '1 kg' : grams + ' g'}</button>)}</div><label>Packungsmenge (g)<input inputMode="decimal" required value={value} onChange={e => onChange(e.target.value)} placeholder="Eigene Menge" /></label></div>
 }
-export function PackageForm({ bean, data, refresh, onClose, correction = false, editing }: { bean: Bean; data: RoomData; refresh: () => Promise<void>; onClose: () => void; correction?: boolean; editing?: BeanPackage }) {
+export function PackageForm({ bean, data, refresh, onClose, correction = false, editing }: { bean: Bean; data: BeanData; refresh: () => Promise<void>; onClose: () => void; correction?: boolean; editing?: BeanPackage }) {
   const formRef = useRef<HTMLFormElement>(null)
   useEffect(() => { formRef.current?.scrollIntoView({ block: 'start' }) }, [])
   const [active] = useState(() => editing ?? data.packages?.find(p => p.bean_id === bean.id && !p.closed_at))
@@ -62,7 +62,7 @@ export function PackageForm({ bean, data, refresh, onClose, correction = false, 
   </form>
 }
 
-export function PackageStock({ pack, data, onCorrect, onEdit, onDelete }: { pack: BeanPackage; data: RoomData; onCorrect: () => void; onEdit: () => void; onDelete: () => void }) {
+export function PackageStock({ pack, data, onCorrect, onEdit, onDelete }: { pack: BeanPackage; data: BeanData; onCorrect: () => void; onEdit: () => void; onDelete: () => void }) {
   const stock = packageStock(pack, data.shots, data.packageAdjustments)
   return <div className="package-stock">
     <div className="package-stock-heading"><div><strong>Noch ca. {formatNumber(stock.remaining)} g</strong><small>von {formatNumber(stock.total)} g{pack.carried_in > 0 ? ` · davon ${formatNumber(pack.carried_in)} g übernommen` : ''}</small></div><details className="package-menu" onKeyDown={e => { if (e.key === 'Escape') { e.currentTarget.open = false; e.currentTarget.querySelector('summary')?.focus() } }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false }}><summary aria-label="Packungsaktionen" title="Packungsaktionen">…</summary><div><button type="button" className="quiet" disabled={!navigator.onLine} onClick={e => { e.currentTarget.closest('details')!.open = false; onEdit() }}><EditIcon />Packung bearbeiten</button><button type="button" className="quiet" disabled={!navigator.onLine} onClick={e => { e.currentTarget.closest('details')!.open = false; onCorrect() }}><AdjustIcon />Bestand korrigieren</button><button type="button" className="quiet" disabled={!navigator.onLine} onClick={e => { e.currentTarget.closest('details')!.open = false; onDelete() }}><TrashIcon />Packung löschen</button></div></details></div>

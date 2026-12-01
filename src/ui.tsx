@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { transparentBasket } from './basketAssets'
 import { DiaryError } from './model'
 
@@ -13,7 +13,7 @@ export function Notice({ children }: { children: ReactNode }) {
   return children ? <p className="notice" role="status">{children}</p> : null
 }
 
-export function Photo({ photo, url, className = '' }: { photo?: Blob; url?: string | null; className?: string }) {
+export function Photo({ photo, url, className = '', elementRef }: { photo?: Blob; url?: string | null; className?: string; elementRef?: Ref<HTMLSpanElement> }) {
   const [local, setLocal] = useState<string>()
   const [broken, setBroken] = useState(false)
   useEffect(() => {
@@ -26,7 +26,7 @@ export function Photo({ photo, url, className = '' }: { photo?: Blob; url?: stri
   }, [photo])
   const src = local ?? url
   useEffect(() => setBroken(false), [src])
-  return <span className={'photo ' + className} aria-hidden="true">
+  return <span ref={elementRef} className={'photo ' + className} aria-hidden="true">
     {src && !broken ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> :
       <span className="photo-placeholder">◉</span>}
   </span>

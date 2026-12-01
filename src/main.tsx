@@ -2,7 +2,7 @@ import { InstallHelp } from './InstallHelp'
 import { BasketIcon, BeanIcon, CalendarIcon, EditIcon, GrindIcon, HistoryIcon, LogoutIcon, PressureIcon, ProfileIcon, ReloadIcon, SettingsIcon, TimerIcon, TrashIcon } from './Icons'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BeanPhoto, Beans } from './Beans'
+import { BeanPhoto, BeanPhotoUser, Beans } from './Beans'
 import { Admin } from './Admin'
 import { GlassEffects } from './GlassEffects'
 import { Appearance } from './Appearance'
@@ -17,10 +17,12 @@ import { ShotForm } from './ShotForm'
 import { HistoryFilters } from './HistoryFilters'
 import { useRoomNavigation } from './useRoomNavigation'
 import { useScrollHeader } from './useScrollHeader'
-import { emptyHistoryFilter, filterHistory } from './historyQuery'
-import { api, cachedRoom, cachedRooms, configured, loadRoom, loadRooms,
+import { emptyHistoryFilter, filterHistory, historyOptions } from './historyQuery'
+import { useRoomData } from './useRoomData'
+import { mergeShots, useShotViews } from './useShotViews'
+import { api, cachedRooms, configured, historyPageSize, homeShotLimit, loadRooms, type RoomPart,
   pendingShots, removePending, savePending, syncPending } from './data'
-import { DiaryError, formatNumber, grinderName, validateRoomPassword, type Pending, type Room, type RoomData, type Shot, type ShotFields } from './model'
+import { DiaryError, formatNumber, grinderName, validateRoomPassword, type Pending, type Room, type Shot, type ShotFields } from './model'
 import { errorText, Notice } from './ui'
 import '@fontsource-variable/dm-sans'
 import '@fontsource/instrument-serif/400.css'
@@ -148,19 +150,34 @@ function RoomForm({ invitation, onDone, onCancel }: {
   </section>
 }
 
-function RoomView({ room, user, online, pending, synchronize }: {
-  room: string; user: string; online: boolean; pending: Pending[]; synchronize: () => Promise<void>
+function RoomView({ room, user, online, pending, synced, synchronize }: {
+  room: string; user: string; online: boolean; pending: Pending[]; synced: Shot[]; synchronize: () => Promise<Shot[]>
 }) {
-  const [data, setData] = useState<RoomData>()
   const [guest, setGuest] = useState(true)
   useEffect(() => { void api.auth.getSession().then(({ data }) => setGuest(Boolean(data.session?.user.is_anonymous))) }, [user])
-  const canWrite = !guest || data?.room.guests_can_write === true
   const [error, setError] = useState('')
   const { page, setPage, form, setForm, stage, setStage, closeForm, formToken } = useRoomNavigation(user + ':' + room)
   const [selectedShot, setSelectedShot] = useState<string | null>(null)
   useEffect(() => { setSelectedShot(null); document.getElementById('root')?.scrollTo({ top: 0 }) }, [page, form])
   const [historyFilter, setHistoryFilter] = useState({ ...emptyHistoryFilter })
-  const refreshInProgress = useRef<Promise<void> | null>(null)
+  const [historyIndex, setHistoryIndex] = useState(0)
+  const [historyOptionsRequested, setHistoryOptionsRequested] = useState(false)
+  const historyOpen = !form && page === 'history'
+  const beansOpen = !form && page === 'beans'
+  const { data, error: roomError, changed: roomChanged, reconnect, refreshSettings, refreshProfiles, refreshBeans, inventoryReady } =
+    useRoomData(user, room, online, !form && page === 'settings' && !guest, Boolean(form || beansOpen))
+  const canWrite = !guest || data?.room.guests_can_write === true
+  const brewSession = form ? formToken ?? 'open' : undefined
+  const views = useShotViews(user, room, online, historyFilter, historyIndex, !form && page === 'home',
+    historyOpen, brewSession, beansOpen, historyOptionsRequested)
+  const [preparedForm, setPreparedForm] = useState<string>()
+  useEffect(() => {
+    if (brewSession && (!online || (views.brew.fresh && inventoryReady))) setPreparedForm(brewSession)
+  }, [brewSession, inventoryReady, online, views.brew.fresh])
+  const { changed: shotChanged, refreshRecent, markStale } = views
+  const settingsOpen = !form && page === 'settings'
+  const activeView = useRef({ historyOpen, beansOpen, settingsOpen })
+  useEffect(() => { activeView.current = { historyOpen, beansOpen, settingsOpen } }, [historyOpen, beansOpen, settingsOpen])
   const active = useRef(false)
   const [deletions, setDeletions] = useState<{ shot: Shot; saving: boolean }[]>([])
   const deleteTimers = useRef(new Map<string, number>())
@@ -169,51 +186,65 @@ function RoomView({ room, user, online, pending, synchronize }: {
     deleteTimers.current.clear()
   }, [])
 
-  const refresh = useCallback(async () => {
-    if (!navigator.onLine) return
-    if (refreshInProgress.current) return refreshInProgress.current
-    const task = (async () => {
-      try {
-        const next = await loadRoom(user, room)
-        if (active.current) { setData(next); setError('') }
-      } catch (reason) {
-        if (!active.current) return
-        if (reason instanceof DiaryError) setData(undefined)
-        setError(errorText(reason, 'Der Raum konnte nicht aktualisiert werden.'))
-      }
-    })()
-    refreshInProgress.current = task
-    await task
-    refreshInProgress.current = null
-  }, [room, user])
-
   useEffect(() => {
     active.current = true
-    void (async () => {
-      try {
-        const cache = await cachedRoom(user, room)
-        if (active.current && cache) setData(cache)
-      } catch {
-        if (active.current) setError('Die Daten auf diesem Gerät konnten nicht geladen werden.')
-      }
-      if (active.current) await refresh()
-    })()
     return () => { active.current = false }
-  }, [refresh, room, user])
+  }, [])
+
+  const lastSynced = useRef(synced)
+  useEffect(() => {
+    if (lastSynced.current === synced) return
+    lastSynced.current = synced
+    for (const shot of synced) if (shot.room_id === room) shotChanged(shot, shot.id)
+  }, [room, shotChanged, synced])
 
   useEffect(() => {
     if (!online) return
-    void refresh()
     const channel = api.channel('room-' + room)
-    for (const table of ['shots', 'grinders', 'baskets', 'profiles', 'beans', 'bean_packages', 'package_adjustments', 'rooms', 'members']) {
+    channel.on('postgres_changes', { event: '*', schema: 'public', table: 'shots', filter: 'room_id=eq.' + room }, event => {
+      const row = event.new as Partial<Shot> & { deleted_at?: string | null }
+      const id = row.id ?? (event.old as Partial<Shot>).id
+      if (id) shotChanged(row.version == null ? undefined : row as Shot, id, event.eventType === 'DELETE' || Boolean(row.deleted_at))
+    })
+    const watched = {
+      rooms: 'access', members: 'access', grinders: 'grinders', baskets: 'baskets', profiles: 'profiles',
+      beans: 'beans', bean_packages: 'packages', package_adjustments: 'adjustments',
+    } satisfies Record<string, RoomPart>
+    for (const [table, part] of Object.entries(watched)) {
       channel.on('postgres_changes', {
         event: '*', schema: 'public', table, filter: (table === 'rooms' ? 'id' : 'room_id') + '=eq.' + room,
-      }, () => void refresh())
+      }, () => {
+        roomChanged(part)
+        if (part === 'packages' || part === 'adjustments' || part === 'beans') markStale()
+      })
     }
-    channel.subscribe()
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 15000)
-    return () => { window.clearInterval(timer); void api.removeChannel(channel) }
-  }, [online, refresh, room])
+    let subscribed = false
+    let connectedBefore = false
+    channel.subscribe(status => {
+      subscribed = status === 'SUBSCRIBED'
+      if (!subscribed) return
+      if (connectedBefore) { void reconnect(); void refreshRecent(); markStale() }
+      connectedBefore = true
+    })
+    function resume() {
+      if (document.hidden) return
+      void refreshRecent()
+      if (activeView.current.historyOpen || activeView.current.beansOpen) markStale()
+      if (!subscribed && activeView.current.settingsOpen) roomChanged('access')
+    }
+    let ticks = 0
+    const timer = window.setInterval(() => {
+      ticks++
+      // Small version check also catches soft deletes no longer visible to other members.
+      if (!document.hidden && (!subscribed || ticks % 4 === 0)) resume()
+    }, 15000)
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', resume)
+      void api.removeChannel(channel)
+    }
+  }, [markStale, online, reconnect, refreshRecent, room, roomChanged, shotChanged])
 
   async function save(fields: ShotFields, importKey: string | null) {
     if (data?.packages) {
@@ -224,12 +255,14 @@ function RoomView({ room, user, online, pending, synchronize }: {
     if (form && form !== true) {
       if (!navigator.onLine) throw new DiaryError('Zum Bearbeiten brauchst du eine Internetverbindung.')
       const result = await api.from('shots').update(fields).eq('id', form.id).eq('version', form.version)
-        .select('id').maybeSingle()
+        .select('*').maybeSingle<Shot>()
       if (result.error) throw result.error
       if (!result.data) {
-        await refresh()
+        await refreshRecent()
+        markStale()
         throw new DiaryError('Der Bezug wurde inzwischen geändert. Schließe das Formular und öffne den aktuellen Eintrag.')
       }
+      shotChanged(result.data, result.data.id)
     } else {
       if (importKey && !data?.room.gaggimate) throw new DiaryError('GaggiMate ist in diesem Raum ausgeschaltet.')
       const author = data?.members.find(member => member.user_id === user)?.name
@@ -238,7 +271,6 @@ function RoomView({ room, user, online, pending, synchronize }: {
     }
     closeForm('home')
     await synchronize()
-    await refresh()
   }
 
   async function updateFeedback(shot: Shot, fields: Partial<ShotFields>) {
@@ -250,9 +282,8 @@ function RoomView({ room, user, online, pending, synchronize }: {
       if (['42703', 'PGRST204'].includes(result.error.code)) throw new DiaryError('Die Bewertungsfunktion muss noch in der Datenbank eingerichtet werden.')
       throw result.error
     }
-    if (!result.data) { await refresh(); throw new DiaryError('Der Bezug wurde inzwischen geändert. Bitte prüfe deine Angaben erneut.') }
-    const updated = result.data
-    setData(previous => previous ? { ...previous, shots: previous.shots.map(item => item.id === updated.id ? updated : item) } : previous)
+    if (!result.data) { await refreshRecent(); markStale(); throw new DiaryError('Der Bezug wurde inzwischen geändert. Bitte prüfe deine Angaben erneut.') }
+    shotChanged(result.data, shot.id)
   }
 
   async function deleteShot(shot: Shot) {
@@ -266,10 +297,10 @@ function RoomView({ room, user, online, pending, synchronize }: {
         const result = await api.from('shots').update({ deleted_at: new Date().toISOString() })
           .eq('id', shot.id).eq('version', shot.version).select('id').maybeSingle()
         if (result.error || !result.data) throw new Error('delete failed')
-        setData(previous => previous ? { ...previous, shots: previous.shots.filter(entry => entry.id !== shot.id) } : previous)
-        await refresh()
+        shotChanged(undefined, shot.id, true)
       } catch {
-        await refresh()
+        await refreshRecent()
+        markStale()
         if (active.current) setError('Der Bezug konnte nicht gelöscht werden. Prüfe den aktuellen Stand und versuche es erneut.')
       } finally {
         deleteTimers.current.delete(shot.id)
@@ -296,21 +327,37 @@ function RoomView({ room, user, online, pending, synchronize }: {
   }
 
   const queued = pending.filter(item => item.shot.room_id === room)
-  if (!data) return <section className="panel"><Notice>{error || (online ? 'Raum wird geladen …' : 'Dieser Raum wurde auf diesem Gerät noch nicht geladen.')}</Notice>
+  if (!data) return <section className="panel"><Notice>{error || roomError || (online ? 'Raum wird geladen …' : 'Dieser Raum wurde auf diesem Gerät noch nicht geladen.')}</Notice>
     <ul className="admin-list">{queued.map(item => <li key={item.shot.id}>
       <span>{timestamp.format(new Date(item.shot.brewed_at))}<small>{item.error || 'Wartet auf Synchronisierung'}</small></span>
       {item.error && <button onClick={() => void discardPending(item)}>Verwerfen</button>}
     </li>)}</ul></section>
   const admin = !guest && data.members.some(member => member.user_id === user && member.admin)
-  const timeline = [...data.shots, ...queued.filter(item => !data.shots.some(shot => shot.id === item.shot.id)).map(item =>
-    ({ ...item.shot, author_name: item.author, author_id: user, version: 0 }))]
-    .filter(shot => !deletions.some(entry => entry.shot.id === shot.id))
-    .sort((a, b) => Date.parse(b.brewed_at) - Date.parse(a.brewed_at))
-  const filteredTimeline = filterHistory(timeline, data.beans ?? [], historyFilter)
-  const consumptionShots = timeline.filter(shot => !queued.some(item => item.shot.id === shot.id && item.error))
+  const localShots = queued.map(item => ({ ...item.shot, author_name: item.author, author_id: user, version: 0 }))
+  const validLocalShots = localShots.filter(shot => !queued.some(item => item.shot.id === shot.id && item.error))
+  const visible = <T extends { id: string },>(shots: T[]) => shots.filter(shot => !deletions.some(entry => entry.shot.id === shot.id))
+  const recentShots = views.recent ?? data.shots.slice(0, homeShotLimit)
+  const homeShots = visible(mergeShots(recentShots, localShots)).slice(0, homeShotLimit)
+  const offlineHistory = historyOpen && !online
+    ? filterHistory(mergeShots(views.offlineHistory, mergeShots(data.shots, recentShots)), data.beans ?? [], historyFilter) : []
+  const historyOffset = historyIndex * historyPageSize
+  const historyLocal = historyOpen && historyIndex === 0 ? filterHistory(localShots, data.beans ?? [], historyFilter) : []
+  const historyShots = historyOpen ? visible(mergeShots(online
+    ? views.history.result?.shots ?? [] : offlineHistory.slice(historyOffset, historyOffset + historyPageSize), historyLocal)) : []
+  const moreHistory = online ? views.history.result?.more : offlineHistory.length > historyOffset + historyPageSize
+  const cards = historyOpen ? historyShots : homeShots
+  const brewContext = views.brew.result?.shots ?? []
+  const brewShots = form ? visible(mergeShots(online ? brewContext : mergeShots(brewContext, recentShots), validLocalShots)) : []
+  const storedUsage = beansOpen ? views.usage.result?.shots ?? (!online ? data.shots : []) : []
+  const usageShots = visible([...storedUsage, ...validLocalShots.filter(shot => !storedUsage.some(item => item.id === shot.id))])
+  function changeHistoryPage(index: number) {
+    setSelectedShot(null)
+    setHistoryIndex(index)
+    document.getElementById('root')?.scrollTo({ top: 0 })
+  }
   return <div className="room-view">
     {!form && page !== 'home' && <h1 className="page-title">{({ history: 'Verlauf', beans: 'Bohnen', settings: 'Einstellungen' })[page]}</h1>}
-    <Notice>{error}</Notice>
+    <Notice>{error || roomError || views.recentError}</Notice>
     {deletions.length > 0 && <div className="undo-deletions" role="region" aria-label="Löschungen rückgängig machen">
       {deletions.map(({ shot, saving }) => <div className="undo-deletion" key={shot.id}>
         <span role="status">{timestamp.format(new Date(shot.brewed_at))}: {saving ? 'Wird gelöscht …' : 'Bezug entfernt · 8 Sekunden zum Rückgängigmachen'}</span>
@@ -318,24 +365,41 @@ function RoomView({ room, user, online, pending, synchronize }: {
       </div>)}
     </div>}
     <div className="room-content" key={form ? 'form' : page}>
-    {form ? <ShotForm key={form === true ? 'new' : form.id} data={{ ...data, shots: timeline.filter(shot => !queued.some(item => item.shot.id === shot.id && item.error)) }} user={user} refresh={refresh}
+    {form ? online && preparedForm !== brewSession ? <section className="panel">
+      <Notice>{views.brew.error || 'Bezug wird vorbereitet …'}</Notice>
+      {views.brew.error && <button onClick={views.brew.retry}>Erneut versuchen</button>}
+      <button onClick={() => setForm(undefined)}>Abbrechen</button>
+    </section> : <ShotForm key={form === true ? 'new' : form.id} data={{ ...data, shots: brewShots }} user={user}
+      refreshProfiles={refreshProfiles} refreshBeans={refreshBeans}
       editing={form === true ? undefined : form} draftKey={`espresso-draft:${user}:${room}:${formToken}`} stage={stage} onStageChange={setStage} onSave={save} onClose={() => setForm(undefined)} /> : <>
     {guest && <p className="meta">Gastzugang · {canWrite ? 'Bezüge hinzufügen erlaubt' : 'Nur lesen'}</p>}
     {page === 'home' && <section className="home-screen">
       <button className="brew-hero" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span className="hero-cup"><Cup /></span><span><small>Zeit für Espresso</small><strong>Neuer Bezug</strong><span>In fünf Schritten zu deinem Kaffee</span></span><b>＋</b></button>
 
-      <div className="home-links"><button onClick={() => setPage('history')}><span><HistoryIcon /></span><strong>Verlauf</strong><small>{timeline.length} Bezüge entdecken →</small></button><button onClick={() => setPage('beans')}><span><BeanIcon /></span><strong>Deine Bohnen</strong><small>{data.beans?.length ?? 0} Kaffeesorten →</small></button></div>
-      <div className="section-heading"><h2>Letzte Bezüge</h2>{timeline.length > 0 && <button className="quiet" onClick={() => setPage('history')}>Alle ansehen →</button>}</div>
+      <div className="home-links"><button onClick={() => setPage('history')}><span><HistoryIcon /></span><strong>Verlauf</strong><small>Bezüge entdecken →</small></button><button onClick={() => setPage('beans')}><span><BeanIcon /></span><strong>Deine Bohnen</strong><small>{data.beans?.length ?? 0} Kaffeesorten →</small></button></div>
+      <div className="section-heading"><h2>Letzte Bezüge</h2>{homeShots.length > 0 && <button className="quiet" onClick={() => setPage('history')}>Alle ansehen →</button>}</div>
     </section>}
-    {page === 'beans' && <Beans data={{ ...data, shots: consumptionShots }} pendingIds={queued.filter(item => !item.error).map(item => item.shot.id)} refresh={refresh} hideHeading />}
-    {page === 'settings' && <><Appearance /><DialSettings user={user} />{online && !guest ? <Admin data={data} refresh={refresh} admin={admin} /> : <p className="panel">Zum Ändern der Einstellungen brauchst du eine Internetverbindung.</p>}</>}
+    {beansOpen && (online && (!views.usage.result || !inventoryReady) ? <section className="panel">
+      <Notice>{views.usage.error || 'Bohnenbestand wird geladen …'}</Notice>
+      {views.usage.error && <button onClick={views.usage.retry}>Erneut versuchen</button>}
+    </section> : <>
+      {!online && !views.usage.result && <Notice>Die Verbrauchsdaten wurden auf diesem Gerät noch nicht geladen.</Notice>}
+      <Beans data={{ ...data, shots: usageShots }} pendingIds={validLocalShots.map(shot => shot.id)}
+        refresh={async () => { await refreshBeans(); markStale() }} hideHeading />
+    </>)}
+    {page === 'settings' && <><Appearance /><DialSettings user={user} />{online && !guest ? <Admin data={data} refresh={refreshSettings} admin={admin} /> : <p className="panel">Zum Ändern der Einstellungen brauchst du eine Internetverbindung.</p>}</>}
     {(page === 'history' || page === 'home') && <>
-      {page === 'history' && <HistoryFilters value={historyFilter} onChange={setHistoryFilter} shots={timeline} beans={data.beans ?? []} count={filteredTimeline.length} />}
+      {historyOpen && <HistoryFilters value={historyFilter} onChange={value => { setHistoryFilter(value); changeHistoryPage(0) }} onExpand={() => setHistoryOptionsRequested(true)}
+        options={views.options ?? historyOptions(mergeShots(historyShots, recentShots))} beans={data.beans ?? []} count={historyShots.length} />}
+      {historyOpen && <Notice>{views.history.error}</Notice>}
+      {historyOpen && views.history.error && <button onClick={views.history.retry}>Erneut versuchen</button>}
       <section className="chronicle">
-        {page === 'history' && timeline.length > 0 && filteredTimeline.length === 0 && <p className="empty">Keine Bezüge für diese Filter gefunden.</p>}
-        {timeline.length === 0 && <div className="panel empty"><Cup /><p>In diesem Raum gibt es noch keine Bezüge.</p>
-          {!form && <button onClick={() => { if (canWrite) setForm(true) }}>Ersten Bezug erfassen</button>}</div>}
-        {(page === 'home' ? timeline.slice(0, 10) : filteredTimeline).map(shot => {
+        {historyOpen && online && !views.history.result && !views.history.error && <p className="meta" role="status">Verlauf wird geladen …</p>}
+        {historyOpen && !online && <p className="meta">Offline sind nur gespeicherte Bezüge verfügbar.</p>}
+        {historyOpen && views.history.result && cards.length === 0 && <p className="empty">Keine Bezüge gefunden.</p>}
+        {page === 'home' && (views.recent || !online) && cards.length === 0 && <div className="panel empty"><Cup /><p>In diesem Raum gibt es noch keine Bezüge.</p>
+          {canWrite && <button onClick={() => setForm(true)}>Ersten Bezug erfassen</button>}</div>}
+        {cards.map(shot => {
           const item = queued.find(entry => entry.shot.id === shot.id)
           const grinder = data.grinders.find(entry => entry.id === shot.grinder_id)
           const basket = data.baskets.find(entry => entry.id === shot.basket_id)
@@ -388,6 +452,11 @@ function RoomView({ room, user, online, pending, synchronize }: {
           </article></SwipeToDelete>
         })}
       </section>
+      {historyOpen && (historyIndex > 0 || moreHistory) && <nav className="history-pagination actions" aria-label="Verlaufsseiten">
+        <button type="button" disabled={historyIndex === 0 || views.history.loading} onClick={() => changeHistoryPage(historyIndex - 1)}>Vorherige Seite</button>
+        <span aria-live="polite">Seite {historyIndex + 1}</span>
+        <button type="button" disabled={!moreHistory || views.history.loading} onClick={() => changeHistoryPage(historyIndex + 1)}>Nächste Seite</button>
+      </nav>}
     </>}
     <button type="button" className="primary quick-brew" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span aria-hidden="true">＋</span> Neuer Bezug</button>
 
@@ -420,17 +489,20 @@ function Workspace({ user }: { user: string }) {
   const [online, setOnline] = useState(navigator.onLine)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const syncInProgress = useRef(Promise.resolve())
+  const syncInProgress = useRef<Promise<Shot[]>>(Promise.resolve([]))
+  const [synced, setSynced] = useState<Shot[]>([])
 
   const synchronize = useCallback(async () => {
     setPending(await pendingShots(user))
-    if (!navigator.onLine) return
+    if (!navigator.onLine) return []
     const task = syncInProgress.current.catch(() => {}).then(async () => {
-      await syncPending(user)
+      const shots = await syncPending(user)
+      if (shots.length) setSynced(shots)
       setPending(await pendingShots(user))
+      return shots
     })
     syncInProgress.current = task
-    await task
+    return task
   }, [user])
 
   const refreshRooms = useCallback(async () => {
@@ -458,12 +530,14 @@ function Workspace({ user }: { user: string }) {
       void synchronize().catch(() => setError('Die lokalen Bezüge konnten nicht synchronisiert werden.'))
       void refreshRooms()
     }
-    update()
+    void synchronize().catch(() => setError('Die lokalen Bezüge konnten nicht synchronisiert werden.'))
     const visible = () => { if (!document.hidden) update() }
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
     document.addEventListener('visibilitychange', visible)
-    const timer = window.setInterval(visible, 30000)
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void synchronize().catch(() => setError('Die lokalen Bezüge konnten nicht synchronisiert werden.'))
+    }, 30000)
     return () => {
       active = false
       window.clearInterval(timer)
@@ -514,7 +588,7 @@ function Workspace({ user }: { user: string }) {
       {online && (creating || invitation) && <RoomForm key={invitation?.id ?? 'create'} invitation={invitation}
         onDone={id => { selectRoom(id); clearInvitation(); setInvitation(null); setCreating(false); void refreshRooms() }}
         onCancel={() => { clearInvitation(); setInvitation(null); setCreating(false) }} />}
-      {selected ? <RoomView key={selected} room={selected} user={user} online={online} pending={pending} synchronize={synchronize} />
+      {selected ? <BeanPhotoUser.Provider value={user}><RoomView key={selected} room={selected} user={user} online={online} pending={pending} synced={synced} synchronize={synchronize} /></BeanPhotoUser.Provider>
         : !creating && !invitation && <div className="panel empty"><Cup /><h1>Deine Räume</h1>
           <p>{loading ? 'Räume werden geladen …' : online ? 'Erstelle einen Raum oder öffne einen Einladungslink.' : 'Auf diesem Gerät ist noch kein Raum offline verfügbar.'}</p></div>}
       {pending.filter(item => !rooms.some(room => room.id === item.shot.room_id)).map(item =>

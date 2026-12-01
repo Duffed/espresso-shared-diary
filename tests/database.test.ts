@@ -40,6 +40,7 @@ test('migration enforces room isolation, one-time invites, ownership and import 
     await db.exec(await readFile(new URL('../supabase/migrations/202611110004_bean_photos.sql', import.meta.url), 'utf8'))
     await db.exec(await readFile(new URL('../supabase/migrations/202611120001_shot_ratings.sql', import.meta.url), 'utf8'))
     await db.exec(await readFile(new URL('../supabase/migrations/202611120002_profile_management.sql', import.meta.url), 'utf8'))
+    await db.exec(await readFile(new URL('../supabase/migrations/202612010001_diary_loading.sql', import.meta.url), 'utf8'))
     const login = async (user: string) => db.exec(`set role authenticated; set request.jwt.claim.sub = '${user}';`)
     await login(admin)
     const { rows: [{ room }] } = await db.query<{ room: string }>("select create_room('Küche', 'Alex') as room")
@@ -96,6 +97,15 @@ test('migration enforces room isolation, one-time invites, ownership and import 
     assert.equal(updated.rows.length, 1)
     const stale = await db.query('update shots set dose = 19 where id = $1 and version = 1 returning version', [shot])
     assert.equal(stale.rows.length, 0)
+    const history = (userRoom: string, search: string) => db.query<{ id: string }>(
+      'select id from diary_history($1, $2, null, null, null, null, null, 0, 21)', [userRoom, search],
+    )
+    assert.deepEqual((await history(room, 'rosterei sam')).rows, [{ id: shot }])
+    assert.deepEqual((await history(room, '%')).rows, [])
+    assert.deepEqual((await db.query('select id from diary_brew_context($1)', [room])).rows, [{ id: shot }])
+    await login(stranger)
+    assert.deepEqual((await history(room, '')).rows, [], 'History RPC still enforces room isolation')
+    assert.deepEqual((await db.query('select id from diary_brew_context($1)', [room])).rows, [], 'Context RPC still enforces room isolation')
 
     await login(admin)
     assert.equal((await db.query('select id from shots')).rows.length, 1)
@@ -162,6 +172,19 @@ test('migration enforces room isolation, one-time invites, ownership and import 
     await login(admin)
     await db.query('select delete_unused_profile($1)', [profileIds[1]])
     assert.equal((await db.query('select id from profiles where id = $1', [profileIds[1]])).rows.length, 0)
+    await db.query(`insert into shots (id, room_id, brewed_at, dose, profile)
+      select gen_random_uuid(), $1, timestamp '2025-01-01' + day * interval '1 day', 18, 'Historisch'
+      from generate_series(1, 45) as day`, [protectedRoom])
+    const historyPage = (offset: number) => db.query<{ id: string }>(
+      "select id from diary_history($1, '', null, null, 'profile:Historisch', null, null, $2, 200)",
+      [protectedRoom, offset],
+    )
+    const firstPage = (await historyPage(0)).rows
+    const lastPage = (await historyPage(21)).rows
+    assert.equal(firstPage.length, 21, 'The database caps each page')
+    assert.ok(lastPage.every(row => !firstPage.some(item => item.id === row.id)), 'The offset loads a different page')
+    const context = (await db.query('select id from diary_brew_context($1)', [protectedRoom])).rows
+    assert.ok(context.length < 5, 'Repeated identical choices do not inflate the preparation context')
   } finally {
     await db.close()
   }

@@ -13,10 +13,10 @@ import { readQuickNavigation } from './PersonalSettings'
 
 type ShotDraft = { note: string; flowBased: boolean; maxPressure: string; advice: NonNullable<ShotFields['grind_advice']> | ''; target: string; newFlowBased: boolean; beanId: string; grinderId: string; basketId: string; grind: number; profile: string; values: { dose: number; output: number; duration: number; temperature: number }; brewedAt: string; importKey: string | null; warning: string; addingProfile: boolean; newProfile: string }
 
-export function ShotForm({ data, user, editing, draftKey, stage, onStageChange: setStage, onSave, onClose, refresh }: {
+export function ShotForm({ data, user, editing, draftKey, stage, onStageChange: setStage, onSave, onClose, refreshProfiles, refreshBeans }: {
   draftKey: string
   stage: number; onStageChange: (stage: number) => void
-  data: RoomData; user: string; editing?: Shot; refresh: () => Promise<void>
+  data: RoomData; user: string; editing?: Shot; refreshProfiles: () => Promise<void>; refreshBeans: () => Promise<void>
   onSave: (fields: ShotFields, importKey: string | null) => Promise<void>; onClose: () => void
 }) {
   const extraDetailsKey = 'espresso-diary-extra-details:' + user
@@ -91,7 +91,7 @@ export function ShotForm({ data, user, editing, draftKey, stage, onStageChange: 
       if (!navigator.onLine) throw new DiaryError('Zum Anlegen eines Profils brauchst du eine Internetverbindung.')
       const result = await api.rpc('create_room_profile', { target_room: data.room.id, profile_name: name, is_flow_based: newFlowBased }).single<{ name: string; flow_based: boolean }>()
       if (result.error) throw result.error
-      await refresh()
+      await refreshProfiles()
       setProfile(result.data.name); setFlowBased(result.data.flow_based); setMaxPressure(''); setAddingProfile(false); setNewProfile(''); setNewFlowBased(false)
     } catch (reason) { setError(errorText(reason, 'Das Profil konnte nicht gespeichert werden.')) }
     finally { setBusy(false) }
@@ -128,6 +128,11 @@ export function ShotForm({ data, user, editing, draftKey, stage, onStageChange: 
       if (file.size > 5242880) throw new DiaryError('Die Datei darf höchstens 5 MB groß sein.')
       const result = await parseGaggiMate(await file.text())
       if (data.shots.some(s => s.import_key === result.importKey)) throw new DiaryError('Dieser GaggiMate-Bezug wurde bereits importiert.')
+      if (navigator.onLine) {
+        const duplicate = await api.from('shots').select('id').eq('room_id', data.room.id).eq('import_key', result.importKey).limit(1).maybeSingle()
+        if (duplicate.error) throw duplicate.error
+        if (duplicate.data) throw new DiaryError('Dieser GaggiMate-Bezug wurde bereits importiert.')
+      }
       setImportKey(result.importKey); setBrewedAt(result.fields.brewed_at!); selectProfile(result.fields.profile ?? '')
       setValues(previous => ({ dose: result.fields.dose ?? previous.dose, output: Number(normalizeResult(result.fields.output ?? previous.output, 10000).toFixed(1)), duration: Number(normalizeResult(result.fields.duration ?? previous.duration, 86400).toFixed(1)), temperature: Math.round(result.fields.temperature ?? previous.temperature) }))
       setWarning(result.incomplete ? 'Die Aufzeichnung ist unvollständig. Bitte prüfe die Werte.' : 'Import geladen. Bitte prüfe die Werte.')
@@ -187,7 +192,7 @@ export function ShotForm({ data, user, editing, draftKey, stage, onStageChange: 
 
     <div className="section-heading"><h2 ref={titleRef} tabIndex={-1} id="shot-title" className="eyebrow">{titles[stage]} – {stepIndex + 1}/{steps.length}</h2><button type="button" className="quiet" disabled={busy} onClick={cancel}>Abbrechen</button></div>
     <div className="step-track" aria-label="Fortschritt">{steps.map((step, i) => <button key={step} type="button" disabled={busy} aria-label={`Schritt ${i + 1}: ${titles[step]}`} data-label={titles[step]} aria-current={stage === step ? 'step' : undefined} className={i <= stepIndex ? 'done' : ''} onClick={() => setStage(step)}><span className="step-icon" aria-hidden="true">{step === 0 ? <BeanIcon /> : step === 2 ? <BasketIcon /> : step === 1 ? <GrindIcon /> : step === 3 ? <ProfileIcon /> : <ResultIcon />}</span></button>)}</div>
-    {stage === 0 && <Beans data={data} refresh={refresh} onSelect={bean => selectBean(bean.id)} />}
+    {stage === 0 && <Beans data={data} refresh={refreshBeans} onSelect={bean => selectBean(bean.id)} />}
     <form onSubmit={submit}>
       <fieldset ref={motion.fieldsRef} key={stage} className="wizard-fields" disabled={busy}>
       {stage === 0 && <>

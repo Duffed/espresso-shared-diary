@@ -27,10 +27,12 @@ export type ShotFields = {
 }
 export type NewShot = ShotFields & { id: string; room_id: string; import_key: string | null }
 export type Shot = NewShot & { author_id: string; author_name: string; version: number }
+export type UsageShot = Pick<Shot, 'id' | 'version' | 'bean_id' | 'package_id' | 'author_id' | 'author_name' | 'brewed_at' | 'dose'>
 export type RoomData = {
   room: Room; members: Member[]; invites: Invite[]; grinders: Grinder[]
   baskets: Basket[]; profiles: Profile[]; shots: Shot[]; beans?: Bean[]; packages?: BeanPackage[]; packageAdjustments?: PackageAdjustment[]
 }
+export type BeanData = Omit<RoomData, 'shots'> & { shots: UsageShot[] }
 export type Pending = { user: string; shot: NewShot; author: string; error?: string }
 
 export function decimal(raw: unknown): number | null {

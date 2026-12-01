@@ -2,15 +2,49 @@ import { SwipeToDelete } from './SwipeToDelete'
 import { PackageAmount, PackageForm, PackageStock, localTime } from './PackageControls'
 import { Consumption } from './ConsumptionStats'
 import { EditIcon, BeanIcon, GridIcon, ListIcon } from './Icons'
-import { useState } from 'react'
-import { api } from './data'
-import { decimal, DiaryError, type Bean, type BeanPackage, type RoomData } from './model'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { api, loadBeanPhoto } from './data'
+import { decimal, DiaryError, type Bean, type BeanPackage, type BeanData } from './model'
 import { errorText, Notice, Photo } from './ui'
 import { PhotoPicker } from './PhotoPicker'
 import { usePhotoPaste } from './usePhotoPaste'
 
+export const BeanPhotoUser = createContext('')
+
+function useBeanPhoto(bean: Bean | undefined, eager = false) {
+  const user = useContext(BeanPhotoUser)
+  const element = useRef<HTMLSpanElement>(null)
+  const [loaded, setLoaded] = useState<{ path: string; photo: Blob }>()
+  const { photo_path: path, photo, room_id: room } = bean ?? {}
+  useEffect(() => {
+    if (!user || !room || !path || photo) return
+    let active = true
+    let seen = false
+    const fetchPhoto = () => {
+      seen = true
+      void loadBeanPhoto(user, room, path).then(result => {
+        if (active && result) setLoaded({ path, photo: result })
+      }).catch(() => {})
+    }
+    let observer: IntersectionObserver | undefined
+    if (!eager && element.current && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return
+        observer?.disconnect()
+        fetchPhoto()
+      }, { rootMargin: '120px' })
+      observer.observe(element.current)
+    } else fetchPhoto()
+    const retry = () => { if (seen) fetchPhoto() }
+    window.addEventListener('online', retry)
+    return () => { active = false; observer?.disconnect(); window.removeEventListener('online', retry) }
+  }, [eager, path, photo, room, user])
+  return { element, photo: photo ?? (loaded?.path === path ? loaded?.photo : undefined) }
+}
+
 export function BeanPhoto({ bean }: { bean: Bean }) {
-  return bean.photo_path || bean.photo ? <Photo className="bean-photo" photo={bean.photo} /> : <span className="bean-symbol" aria-hidden="true"><BeanIcon /></span>
+  const { element, photo } = useBeanPhoto(bean)
+  return bean.photo_path || photo ? <Photo className="bean-photo" photo={photo} elementRef={element} /> : <span className="bean-symbol" aria-hidden="true"><BeanIcon /></span>
 }
 
 function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
@@ -25,6 +59,7 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
   const [removed, setRemoved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { photo: previousPhoto } = useBeanPhoto(bean, true)
   usePhotoPaste(busy, photo => { setFile(photo); setRemoved(false) }, setError)
   const hasPhoto = Boolean(file || (!removed && (bean?.photo_path || bean?.photo)))
   return <form className="panel bean-form" onSubmit={async e => {
@@ -63,7 +98,7 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
     } finally { setBusy(false) }
   }}>
     <fieldset className="wizard-fields" disabled={busy}>
-      <PhotoPicker photo={file ?? (!removed ? bean?.photo : undefined)} hasPhoto={hasPhoto} busy={busy} label="Bohnenfoto"
+      <PhotoPicker photo={file ?? (!removed ? previousPhoto : undefined)} hasPhoto={hasPhoto} busy={busy} label="Bohnenfoto"
         onPhoto={photo => { setFile(photo); setRemoved(false) }} onRemove={() => { setFile(undefined); setRemoved(true) }} onError={setError} />
       <label>Kaffeesorte<input name="name" required maxLength={100} defaultValue={bean?.name ?? ''} /></label>
       <label>Rösterei · optional<input name="roaster" maxLength={100} defaultValue={bean?.roaster ?? ''} /></label>
@@ -74,7 +109,7 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
   </form>
 }
 
-export function Beans({ data, refresh, onSelect, hideHeading = false, pendingIds = [] }: { data: RoomData; refresh: () => Promise<void>; onSelect?: (bean: Bean) => void; hideHeading?: boolean; pendingIds?: string[] }) {
+export function Beans({ data, refresh, onSelect, hideHeading = false, pendingIds = [] }: { data: BeanData; refresh: () => Promise<void>; onSelect?: (bean: Bean) => void; hideHeading?: boolean; pendingIds?: string[] }) {
   const [packageDraft, setPackageDraft] = useState<{ bean: Bean; correction?: boolean; editing?: BeanPackage }>()
   const [section, setSection] = useState<'beans' | 'consumption'>('beans')
   const [editing, setEditing] = useState<Bean | 'new'>()

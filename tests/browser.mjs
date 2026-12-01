@@ -30,6 +30,19 @@ const shots = []
 let lostAcknowledgement = false
 let writeAttempts = 0
 let rejectDeletion = false
+const loadingRequests = []
+
+function visibleShots() {
+  return shots.filter(shot => !shot.deleted_at)
+    .sort((a, b) => Date.parse(b.brewed_at) - Date.parse(a.brewed_at) || a.id.localeCompare(b.id))
+}
+
+function resultWindow(rows, params) {
+  const offset = Number(params.get('offset') ?? 0)
+  return rows.slice(offset, params.has('limit') ? offset + Number(params.get('limit')) : undefined)
+}
+
+const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 function reply(response, value, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json' })
@@ -87,6 +100,32 @@ const server = createServer(async (request, response) => {
       const user = userId(request)
       if (!members.some(member => member.user_id === user)) return reply(response, [], 401)
       const single = request.headers.accept?.includes('object+json')
+      const requestLog = { path, method: request.method, query: Object.fromEntries(url.searchParams) }
+      if (process.env.LOADING_ONLY) loadingRequests.push(requestLog)
+      if (path.endsWith('/rpc/diary_history')) {
+        const f = await body(request)
+        requestLog.pageLimit = f.page_limit
+        const rows = visibleShots().filter(shot => {
+          const bean = beans.find(b => b.id === shot.bean_id)
+          const haystack = fold([bean?.name, bean?.roaster, shot.author_name, shot.profile].filter(Boolean).join(' '))
+          return (!f.bean_filter || (shot.bean_id || 'none') === f.bean_filter)
+            && (!f.author_filter || shot.author_id === f.author_filter)
+            && (!f.profile_filter || (shot.profile ? 'profile:' + shot.profile : 'none') === f.profile_filter)
+            && (!f.from_time || Date.parse(shot.brewed_at) >= Date.parse(f.from_time))
+            && (!f.until_time || Date.parse(shot.brewed_at) < Date.parse(f.until_time))
+            && fold(f.search_text).trim().split(/\s+/).every(word => haystack.includes(word))
+        })
+        return reply(response, rows.slice(f.page_offset, f.page_offset + f.page_limit))
+      }
+      if (path.endsWith('/rpc/diary_history_options')) {
+        const rows = visibleShots()
+        return reply(response, {
+          beans: [...new Set(rows.map(s => s.bean_id || 'none'))],
+          authors: [...new Map(rows.map(s => [s.author_id, s.author_name])).entries()],
+          profiles: [...new Set(rows.map(s => s.profile || ''))],
+        })
+      }
+      if (path.endsWith('/rpc/diary_brew_context')) return reply(response, visibleShots())
       if (path.endsWith('/rooms')) return reply(response, single ? room : [room])
       if (path.endsWith('/members')) return reply(response, members)
       if (path.endsWith('/grinders')) return reply(response, [grinder])
@@ -181,7 +220,8 @@ const server = createServer(async (request, response) => {
             lostAcknowledgement = true
             return reply(response, { message: 'Lost acknowledgement' }, 503)
           }
-          return reply(response, null, 201)
+          const inserted = shots.at(-1)
+          return reply(response, single ? inserted : [inserted], 201)
         }
         const id = url.searchParams.get('id')?.replace(/^eq\./, '')
         if (request.method === 'PATCH') {
@@ -192,8 +232,13 @@ const server = createServer(async (request, response) => {
           Object.assign(shot, fields, { version: shot.version + 1 })
           return reply(response, shot)
         }
-        const found = id ? shots.filter(shot => shot.id === id) : shots.filter(shot => !shot.deleted_at)
-        return reply(response, single ? found[0] ?? null : found)
+        const hash = url.searchParams.get('import_key')?.replace(/^eq\./, '')
+        const ids = url.searchParams.get('id')?.match(/^in\.\((.*)\)$/)?.[1].split(',')
+        const rows = id && !ids ? shots.filter(shot => shot.id === id) : visibleShots()
+        const found = resultWindow(rows.filter(shot => (!ids || ids.includes(shot.id)) && (!hash || shot.import_key === hash)), url.searchParams)
+        const columns = url.searchParams.get('select')
+        const selected = columns && columns !== '*' ? found.map(shot => Object.fromEntries(columns.split(',').map(col => [col, shot[col]]))) : found
+        return reply(response, single ? selected[0] ?? null : selected)
       }
       return reply(response, [])
     }
@@ -307,6 +352,47 @@ try {
   await mobile.grantPermissions(['clipboard-read', 'clipboard-write'])
   const first = await mobile.newPage()
   const second = await desktop.newPage()
+  if (process.env.LOADING_ONLY) {
+    const makeShot = (index, profile) => ({
+      id: crypto.randomUUID(), room_id: room.id, bean_id: beans[0].id, author_id: accounts['alex@example.test'].id,
+      author_name: 'Alex', brewed_at: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+      dose: 18, output: 36, duration: 26, profile, version: 1,
+    })
+    for (let i = 0; i < 45; i++) shots.push(makeShot(i, i === 0 ? 'Älteres Einzelprofil' : 'Standard'))
+    await login(first, 'alex@example.test')
+    await first.waitForFunction(() => document.querySelectorAll('.history-entry').length === 10)
+    const startup = loadingRequests.filter(call => call.path.endsWith('/shots'))
+    assert.equal(startup.length, 1)
+    assert.equal(startup[0].query.limit, '10')
+    assert.ok(!loadingRequests.some(call => call.path.includes('bean_packages') || call.path.includes('diary_brew_context')))
+
+    loadingRequests.length = 0
+    shots.push(makeShot(45, 'Neu synchronisiert'))
+    await first.bringToFront()
+    await first.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await first.locator('.history-entry').filter({ hasText: 'Neu synchronisiert' }).waitFor({ timeout: 5000 }).catch(async error => {
+      throw new Error(JSON.stringify({ requests: loadingRequests, status: await first.locator('[role="alert"]').allTextContents() }), { cause: error })
+    })
+    const delta = loadingRequests.filter(call => call.path.endsWith('/shots'))
+    assert.equal(delta.length, 2)
+    assert.equal(delta[0].query.select, 'id,version')
+    assert.equal(delta[1].query.id, 'in.(' + shots.at(-1).id + ')')
+    assert.ok(!loadingRequests.some(call => call.path.endsWith('/beans')))
+    assert.equal(await first.locator('.history-entry').count(), 10)
+
+    await first.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verlauf', exact: true }).click()
+    await first.getByRole('button', { name: 'Nächste Seite' }).waitFor()
+    assert.equal(await first.locator('.history-entry').count(), 20)
+    await first.getByRole('button', { name: 'Nächste Seite' }).click()
+    await first.waitForFunction(() => document.querySelectorAll('.history-entry').length === 20)
+    await first.getByRole('button', { name: 'Nächste Seite' }).click()
+    await first.waitForFunction(() => document.querySelectorAll('.history-entry').length === 6)
+    assert.ok(loadingRequests.filter(call => call.path.endsWith('/diary_history')).every(call => call.pageLimit === 21))
+    await first.getByRole('searchbox').fill('alteres einzelprofil')
+    await first.locator('.history-entry').filter({ hasText: 'Älteres Einzelprofil' }).waitFor()
+    assert.equal(await first.locator('.history-entry').count(), 1)
+    console.log('Initial 10, one updated row, cached beans and server-side history pagination/search passed.')
+  } else {
   await Promise.all([login(first, 'alex@example.test'), login(second, 'sam@example.test')])
   const navigationContext = await browser.newContext(devices['iPhone 13'])
   const navigationPage = await navigationContext.newPage()
@@ -369,6 +455,7 @@ try {
   await first.goBack()
   await first.locator('.brew-hero').waitFor()
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   assert.equal(await first.locator('.step-track button').count(), 5)
   assert.equal(await first.getByRole('button', { name: /Schritt .*: Profil/ }).count(), 1)
   await first.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
@@ -437,6 +524,7 @@ try {
   await first.getByRole('link', { name: 'Testküche', exact: true }).waitFor()
   await first.emulateMedia({ reducedMotion: 'reduce' })
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   for (const height of [500, 740, 844, 915]) {
     await first.setViewportSize({ width: 412, height })
     let grindPosition
@@ -496,6 +584,7 @@ try {
   assert.equal(await presetSettings.getByRole('switch', { name: '19 g aktiv', exact: true }).getAttribute('aria-checked'), 'false')
   assert.equal(await presetSettings.getByRole('switch', { name: '18,5 g aktiv', exact: true }).getAttribute('aria-checked'), 'true')
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   await first.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
   assert.equal(await first.locator('.dose-presets').getByRole('button', { name: '19 g', exact: true }).count(), 0)
   assert.equal(await first.locator('.dose-presets').getByRole('button', { name: '18,5 g', exact: true }).count(), 1)
@@ -928,13 +1017,17 @@ try {
   await first.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click(); await openPersonalSettings(first)
   await first.getByRole('button', { name: 'Verlauf', exact: true }).click()
   const entries = first.locator('.history-entry')
+  await entries.first().waitFor()
   const entryCount = await entries.count()
   await first.getByRole('searchbox', { name: 'Bezüge durchsuchen' }).fill('keine-passende-bohne-xyz')
+  await first.getByText('Keine Bezüge gefunden.', { exact: true }).waitFor()
   assert.equal(await entries.count(), 0)
   await first.getByRole('button', { name: 'Filter zurücksetzen', exact: true }).click()
+  await first.waitForFunction(count => document.querySelectorAll('.history-entry').length === count, entryCount)
   assert.equal(await entries.count(), entryCount)
   await first.getByRole('button', { name: 'Filter', exact: true }).click()
   await first.locator('.history-filters').getByLabel('Person', { exact: true }).selectOption(accounts['alex@example.test'].id)
+  await entries.first().waitFor()
   assert.ok(await entries.count() > 0)
   await first.getByRole('button', { name: 'Filter zurücksetzen', exact: true }).click()
   await first.getByRole('button', { name: 'Filter', exact: true }).click()
@@ -987,6 +1080,7 @@ try {
     assert.equal(await first.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'No horizontal overflow on expanded screens')
     await first.screenshot({ path: `tests/expanded-home-${width}.png`, animations: 'disabled' })
     await first.locator('.quick-brew').click()
+    await first.locator('.shot-form').waitFor()
     await first.getByRole('button', { name: /Schritt .*: Ergebnis/ }).click()
     const resultLayout = await first.locator('.wizard-fields').evaluate(el => ({ height: el.clientHeight, scroll: el.scrollHeight }))
     assert.ok(resultLayout.height > 200, 'Result has a usable scroll area for feedback')
@@ -1001,6 +1095,7 @@ try {
   // Touch step navigation uses the same history and draft as the buttons.
   await first.setViewportSize({ width: 390, height: 844 })
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   const stepTouch = await mobile.newCDPSession(first)
   async function swipeStep(dx, dy = 0, cancel = false) {
     const box = await first.locator('#shot-title').boundingBox()
@@ -1069,11 +1164,13 @@ try {
   await guestProfiles.getByText('Gemeinsamer Flow', { exact: true }).waitFor()
   await first.reload(); await openPersonalSettings(first)
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   await first.getByRole('button', { name: /Schritt .*: Profil/ }).click()
   await first.locator('.profile-options').getByRole('button', { name: /Gemeinsamer Flow/ }).waitFor()
   await first.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click(); await openPersonalSettings(first)
 
   await second.locator('.quick-brew').click()
+  await second.locator('.shot-form').waitFor()
   await second.getByRole('button', { name: new RegExp(beans[0].name) }).click()
   await second.getByRole('button', { name: 'Schritt 3: Mahlgrad', exact: true }).click()
   await second.locator('.precise > summary').click()
@@ -1123,6 +1220,7 @@ try {
   const feedbackShot = shots.find(s => s.note?.startsWith('Süß und rund'))
   assert.equal(feedbackShot.flow_based, true)
   assert.equal(feedbackShot.max_pressure, 8.5)
+  assert.equal(feedbackShot.grind, 3)
   assert.equal(feedbackShot.grind_target, 3.2)
   beans.push({ id: crypto.randomUUID(), room_id: room.id, name: 'Feedback Bohne B', roaster: '', archived: false })
   shots.push({ ...feedbackShot, id: crypto.randomUUID(), bean_id: beans.at(-1).id, grind: 5, note: null, grind_advice: null, grind_target: null, brewed_at: new Date(Date.now()).toISOString() })
@@ -1130,7 +1228,18 @@ try {
   await first.reload(); await openPersonalSettings(first)
   await first.setViewportSize({ width: 390, height: 844 })
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   await first.getByRole('button', { name: new RegExp(beans[0].name) }).click()
+  if (baskets.length > 1) {
+    // Earlier scenarios add baskets for Alex. Recommendations are scoped to Sam's basket here.
+    await first.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
+    const suggestedBasket = baskets.find(item => item.id === feedbackShot.basket_id)
+    if (suggestedBasket) {
+      const option = first.locator('.basket-picker').getByRole('button', { name: new RegExp(suggestedBasket.name) })
+      if (!await option.isVisible()) await first.locator('.basket-more > summary').click()
+      await option.click()
+    }
+  }
   await first.getByRole('button', { name: 'Schritt 3: Mahlgrad', exact: true }).click()
   assert.equal(await first.getByRole('slider', { name: 'Mahlgrad', exact: true }).getAttribute('aria-valuenow'), '3')
   assert.equal(await first.locator('.dial-recommendation').count(), 1)
@@ -1198,6 +1307,7 @@ try {
   await first.getByRole('button', { name: 'Bezug speichern', exact: true }).click()
   await first.locator('.brew-hero').waitFor()
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   await first.getByRole('button', { name: new RegExp(beans[0].name) }).click()
   await first.getByRole('button', { name: 'Schritt 3: Mahlgrad', exact: true }).click()
   assert.equal(await first.locator('.dial-advice').count(), 0, 'A new shot without advice expires the previous recommendation')
@@ -1265,6 +1375,7 @@ try {
   await beanCard.locator('..').locator('..').press('ArrowRight')
   await first.locator('.archived-beans > summary').waitFor()
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   assert.equal(await first.getByRole('button', { name: new RegExp(beans[0].name) }).count(), 0, 'Archived bean is not offered for a fresh shot')
   await first.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click(); await openPersonalSettings(first)
   await first.getByRole('button', { name: 'Verbrauch', exact: true }).click()
@@ -1281,6 +1392,7 @@ try {
   const packBean = first.locator('.bean-card').filter({ hasText: 'Packungstest' })
   await packBean.getByText('Noch ca. 250 g', { exact: true }).waitFor()
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   await first.getByRole('button', { name: /Packungstest/ }).click()
   await first.getByRole('button', { name: 'Schritt 5: Ergebnis', exact: true }).click()
   await mobile.setOffline(true)
@@ -1393,6 +1505,7 @@ try {
   async function openResultForPrecision() {
     await first.getByRole('button', { name: 'Start', exact: true }).click()
     await first.locator('.quick-brew').click()
+    await first.locator('.shot-form').waitFor()
     for (let step = 0; step < 4; step++) await first.getByRole('button', { name: 'Weiter →' }).click()
   }
   async function cancelPrecisionShot() {
@@ -1418,6 +1531,7 @@ try {
   assert.equal(await first.getByRole('button', { name: 'Klassisch', exact: true }).getAttribute('aria-pressed'), 'true')
   await first.setViewportSize({ width: 1280, height: 844 })
   await first.locator('.quick-brew').click()
+  await first.locator('.shot-form').waitFor()
   assert.equal(await first.locator('.step-icon:visible').count(), 5)
   assert.equal(await first.locator('.step-track button').first().evaluate(el => getComputedStyle(el, '::before').content), 'none')
   const classicSteps = await first.locator('.step-track').boundingBox()
@@ -1457,6 +1571,7 @@ try {
     await first.setViewportSize({ width: 1280, height: 844 })
     const homeWorkspace = await first.locator('.workspace').boundingBox()
     await first.locator('.quick-brew').click()
+    await first.locator('.shot-form').waitFor()
     const brewWorkspace = await first.locator('.workspace').boundingBox()
     const glassSteps = await first.locator('.step-track').boundingBox()
     const glassFields = await first.locator('.wizard-fields').boundingBox()
@@ -1585,6 +1700,7 @@ try {
   await hoverPage.waitForFunction(() => document.querySelector('.bottom-nav button[data-glass-hover]'))
   assert.notEqual(await navHover.evaluate(el => getComputedStyle(el).backgroundImage), 'none')
   await hoverPage.locator('.quick-brew').click()
+  await hoverPage.locator('.shot-form').waitFor()
   await hoverPage.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
   await hoverPage.getByRole('button', { name: 'Dosis erhöhen', exact: true }).hover()
   await hoverPage.waitForFunction(() => document.querySelector('button[aria-label="Dosis erhöhen"][data-glass-hover]'))
@@ -1728,6 +1844,7 @@ try {
   await openPreferences()
   assert.equal(await preferencePage.getByRole('switch', { name: 'Schnellauswahl', exact: true }).getAttribute('aria-checked'), 'false')
   await preferencePage.locator('.quick-brew').click()
+  await preferencePage.locator('.shot-form').waitFor()
   await preferencePage.locator('.shot-form[data-step="0"] .bean-picture-card').first().click()
   assert.equal(await preferencePage.locator('.shot-form').getAttribute('data-step'), '0', 'Default bean choice waits for Weiter')
   await preferencePage.getByRole('button', { name: 'Weiter →', exact: true }).click()
@@ -1746,6 +1863,7 @@ try {
   for (const offline of [false, true]) {
     await preferenceContext.setOffline(offline)
     await preferencePage.locator('.quick-brew').click()
+    await preferencePage.locator('.shot-form').waitFor()
     await preferencePage.locator('.shot-form[data-step="0"] .bean-picture-card').first().click()
     await preferencePage.locator('.shot-form[data-step="2"]').waitFor()
     await preferencePage.getByRole('button', { name: 'Schritt 4: Profil', exact: true }).click()
@@ -1776,6 +1894,7 @@ try {
   console.log('History shortcut, pressure icon, mobile profile row, consumption and bean archival passed.')
   console.log('Shared profiles, offline feedback, recommendation markers, expiry, historical flow and admin promotion passed.')
   console.log('PWA offline reload, queued shot, two-account visibility and duplicate retry passed.')
+  }
 } finally {
   await browser?.close()
   server.closeAllConnections()
