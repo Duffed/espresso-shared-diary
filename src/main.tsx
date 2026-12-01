@@ -34,6 +34,32 @@ import './navigation.css'
 
 const timestamp = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 const shortTimestamp = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+
+function localMidnight(date: Date, offset = 0) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset).getTime()
+}
+
+function useLocalDay(enabled: boolean) {
+  const [day, setDay] = useState(() => localMidnight(new Date()))
+  useEffect(() => {
+    if (!enabled) return
+    let timer: number
+    function updateDay() {
+      window.clearTimeout(timer)
+      const now = new Date()
+      setDay(localMidnight(now))
+      timer = window.setTimeout(updateDay, localMidnight(now, 1) - now.getTime())
+    }
+    updateDay()
+    document.addEventListener('visibilitychange', updateDay)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', updateDay)
+    }
+  }, [enabled])
+  return day
+}
+
 const inviteKey = 'espresso-diary-invitation'
 type Invitation = { kind: 'room' | 'once' | 'guest'; id: string }
 function getInvitation(): Invitation | null {
@@ -162,13 +188,15 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   useEffect(() => { setSelectedShot(null); document.getElementById('root')?.scrollTo({ top: 0 }) }, [page, form])
   const [historyFilter, setHistoryFilter] = useState({ ...emptyHistoryFilter })
   const [historyOptionsRequested, setHistoryOptionsRequested] = useState(false)
+  const homeOpen = !form && page === 'home'
+  const homeDay = useLocalDay(homeOpen)
   const historyOpen = !form && page === 'history'
   const beansOpen = !form && page === 'beans'
   const { data, error: roomError, changed: roomChanged, reconnect, refreshSettings, refreshProfiles, refreshBeans, inventoryReady } =
     useRoomData(user, room, online, !form && page === 'settings' && !guest, Boolean(form || beansOpen))
   const canWrite = !guest || data?.room.guests_can_write === true
   const brewSession = form ? formToken ?? 'open' : undefined
-  const views = useShotViews(user, room, online, historyFilter, !form && page === 'home',
+  const views = useShotViews(user, room, online, historyFilter, homeOpen,
     historyOpen, brewSession, beansOpen, historyOptionsRequested)
   const [preparedForm, setPreparedForm] = useState<string>()
   useEffect(() => {
@@ -338,13 +366,20 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const visible = <T extends { id: string },>(shots: T[]) => shots.filter(shot => !deletions.some(entry => entry.shot.id === shot.id))
   const recentShots = views.recent ?? data.shots.slice(0, homeShotLimit)
   const homeShots = visible(mergeShots(recentShots, localShots)).slice(0, homeShotLimit)
+  const yesterday = localMidnight(new Date(homeDay), -1)
+  const tomorrow = localMidnight(new Date(homeDay), 1)
+  const homeCards = homeShots.map(shot => {
+    const time = Date.parse(shot.brewed_at)
+    if (time >= tomorrow) return { shot, heading: 'Zukünftige Bezüge' }
+    if (time >= homeDay) return { shot, heading: 'Heute' }
+    return { shot, heading: time >= yesterday ? 'Gestern' : 'Letzte Bezüge' }
+  })
   const offlineHistory = historyOpen && !online
     ? filterHistory(mergeShots(views.offlineHistory, mergeShots(data.shots, recentShots)), data.beans ?? [], historyFilter) : []
   const historyLocal = historyOpen ? filterHistory(localShots, data.beans ?? [], historyFilter) : []
   const historyShots = historyOpen ? visible(mergeShots(online
     ? views.history.result?.shots ?? [] : offlineHistory.slice(0, views.history.offlineLimit), historyLocal)) : []
   const moreHistory = online ? views.history.result?.more : offlineHistory.length > views.history.offlineLimit
-  const cards = historyOpen ? historyShots : homeShots
   const brewContext = views.brew.result?.shots ?? []
   const brewShots = form ? visible(mergeShots(online ? brewContext : mergeShots(brewContext, recentShots), validLocalShots)) : []
   const storedUsage = beansOpen ? views.usage.result?.shots ?? (!online ? data.shots : []) : []
@@ -429,7 +464,8 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
       <button className="brew-hero" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span className="hero-cup"><Cup /></span><span><small>Zeit für Espresso</small><strong>Neuer Bezug</strong><span>In fünf Schritten zu deinem Kaffee</span></span><b>＋</b></button>
 
       <div className="home-links"><button onClick={() => setPage('history')}><span><HistoryIcon /></span><strong>Verlauf</strong><small>Bezüge entdecken →</small></button><button onClick={() => setPage('beans')}><span><BeanIcon /></span><strong>Deine Bohnen</strong><small>{data.beans?.length ?? 0} Kaffeesorten →</small></button></div>
-      <div className="section-heading"><h2>Letzte Bezüge</h2>{homeShots.length > 0 && <button className="quiet" onClick={() => setPage('history')}>Alle ansehen →</button>}</div>
+      {homeCards[0] && <div className="section-heading"><h2>{homeCards[0].heading}</h2>
+        <button className="quiet" onClick={() => setPage('history')}>Alle ansehen →</button></div>}
     </section>}
     {beansOpen && (online && (!views.usage.result || !inventoryReady) ? <section className="panel">
       <Notice>{views.usage.error || 'Bohnenbestand wird geladen …'}</Notice>
@@ -446,10 +482,14 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
       <section className="chronicle">
         {historyOpen && online && !views.history.result && !views.history.error && <p className="meta" role="status">Verlauf wird geladen …</p>}
         {historyOpen && !online && <p className="meta">Offline sind nur gespeicherte Bezüge verfügbar.</p>}
-        {historyOpen && (views.history.result || !online) && cards.length === 0 && <p className="empty">Keine Bezüge gefunden.</p>}
-        {page === 'home' && (views.recent || !online) && cards.length === 0 && <div className="panel empty"><Cup /><p>In diesem Raum gibt es noch keine Bezüge.</p>
+        {historyOpen && (views.history.result || !online) && historyShots.length === 0 && <p className="empty">Keine Bezüge gefunden.</p>}
+        {page === 'home' && (views.recent || !online) && homeCards.length === 0 && <div className="panel empty"><Cup /><p>In diesem Raum gibt es noch keine Bezüge.</p>
           {canWrite && <button onClick={() => setForm(true)}>Ersten Bezug erfassen</button>}</div>}
-        {historyOpen ? <HistoryCards shots={cards} selected={selectedShot} renderCard={renderCard} /> : cards.map(renderCard)}
+        {historyOpen ? <HistoryCards shots={historyShots} selected={selectedShot} renderCard={renderCard} /> : homeCards.flatMap(({ shot, heading }, index) => {
+          const card = renderCard(shot)
+          if (index === 0 || heading === homeCards[index - 1].heading) return [card]
+          return [<div className="section-heading" key={heading}><h2>{heading}</h2></div>, card]
+        })}
       </section>
       {historyOpen && (views.history.error ? <div className="history-load-more">
         <Notice>{views.history.error}</Notice>

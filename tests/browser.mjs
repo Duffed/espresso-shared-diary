@@ -387,9 +387,15 @@ try {
   const first = await mobile.newPage()
   const second = await desktop.newPage()
   if (process.env.LOADING_ONLY) {
+    const [today, yesterday, tomorrow] = await first.evaluate(() => {
+      const now = new Date()
+      return [0, -1, 1].map(offset => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime())
+    })
+    const brewTimes = Array.from({ length: 43 }, (_, i) => yesterday - 1 - (42 - i) * 86400000)
+    brewTimes.push(today - 1, today, today + 1000, today + 2000)
     const makeShot = (index, profile) => ({
       id: crypto.randomUUID(), room_id: room.id, bean_id: beans[0].id, author_id: accounts['alex@example.test'].id,
-      author_name: 'Alex', brewed_at: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+      author_name: 'Alex', brewed_at: new Date(brewTimes[index]).toISOString(),
       dose: 18, output: 36, duration: 26, profile, version: 1,
     })
     for (let i = 0; i < 45; i++) shots.push(makeShot(i, i === 0 ? 'Älteres Einzelprofil' : 'Standard'))
@@ -399,6 +405,10 @@ try {
     assert.equal(startup.length, 1)
     assert.equal(startup[0].query.limit, '10')
     assert.ok(!loadingRequests.some(call => call.path.includes('bean_packages') || call.path.includes('diary_brew_context')))
+    const homeOrder = await first.locator('.home-screen .section-heading h2, .chronicle .section-heading h2, .chronicle .history-entry time')
+      .evaluateAll(entries => entries.map(entry => entry.getAttribute('datetime') ?? entry.textContent))
+    const newest = visibleShots().slice(0, 10).map(shot => shot.brewed_at)
+    assert.deepEqual(homeOrder, ['Heute', newest[0], 'Gestern', newest[1], 'Letzte Bezüge', ...newest.slice(2)])
 
     loadingRequests.length = 0
     shots.push(makeShot(45, 'Neu synchronisiert'))
@@ -478,7 +488,15 @@ try {
     await waitForCards(second, 20)
     await manual.click()
     await waitForCards(second, 40)
-    console.log('Initial 10, single-row update, auto-load, search, retry, shifted offsets, manual fallback, star clicks and steady hero hover passed.')
+
+    await first.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Start', exact: true }).click()
+    await first.getByRole('heading', { name: 'Heute', exact: true }).waitFor()
+    await mobile.setOffline(true)
+    await first.clock.setFixedTime(new Date(tomorrow))
+    await first.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await first.locator('.home-screen').getByRole('heading', { name: 'Gestern', exact: true }).waitFor()
+    await waitForCards(first, 10)
+    console.log('Home date groups and offline day rollover, initial 10, single-row update, auto-load, search, retry, shifted offsets, manual fallback, star clicks and steady hero hover passed.')
   } else {
   await Promise.all([login(first, 'alex@example.test'), login(second, 'sam@example.test')])
   const navigationContext = await browser.newContext(devices['iPhone 13'])
