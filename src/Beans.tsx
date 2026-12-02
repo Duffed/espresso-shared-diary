@@ -2,48 +2,16 @@ import { SwipeToDelete } from './SwipeToDelete'
 import { PackageAmount, PackageForm, PackageStock, localTime } from './PackageControls'
 import { Consumption } from './ConsumptionStats'
 import { EditIcon, BeanIcon, GridIcon, ListIcon } from './Icons'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { api, loadBeanPhoto } from './data'
+import { useState } from 'react'
+import { api } from './data'
 import { decimal, DiaryError, type Bean, type BeanPackage, type BeanData } from './model'
 import { errorText, Notice, Photo } from './ui'
 import { PhotoPicker } from './PhotoPicker'
 import { usePhotoPaste } from './usePhotoPaste'
-
-export const BeanPhotoUser = createContext('')
-
-function useBeanPhoto(bean: Bean | undefined, eager = false) {
-  const user = useContext(BeanPhotoUser)
-  const element = useRef<HTMLSpanElement>(null)
-  const [loaded, setLoaded] = useState<{ path: string; photo: Blob }>()
-  const { photo_path: path, photo, room_id: room } = bean ?? {}
-  useEffect(() => {
-    if (!user || !room || !path || photo) return
-    let active = true
-    let seen = false
-    const fetchPhoto = () => {
-      seen = true
-      void loadBeanPhoto(user, room, path).then(result => {
-        if (active && result) setLoaded({ path, photo: result })
-      }).catch(() => {})
-    }
-    let observer: IntersectionObserver | undefined
-    if (!eager && element.current && typeof IntersectionObserver !== 'undefined') {
-      observer = new IntersectionObserver(entries => {
-        if (!entries.some(entry => entry.isIntersecting)) return
-        observer?.disconnect()
-        fetchPhoto()
-      }, { rootMargin: '120px' })
-      observer.observe(element.current)
-    } else fetchPhoto()
-    const retry = () => { if (seen) fetchPhoto() }
-    window.addEventListener('online', retry)
-    return () => { active = false; observer?.disconnect(); window.removeEventListener('online', retry) }
-  }, [eager, path, photo, room, user])
-  return { element, photo: photo ?? (loaded?.path === path ? loaded?.photo : undefined) }
-}
+import { useRoomPhoto } from './RoomPhoto'
 
 export function BeanPhoto({ bean }: { bean: Bean }) {
-  const { element, photo } = useBeanPhoto(bean)
+  const { element, photo } = useRoomPhoto('bean-photos', bean)
   return bean.photo_path || photo ? <Photo className="bean-photo" photo={photo} elementRef={element} /> : <span className="bean-symbol" aria-hidden="true"><BeanIcon /></span>
 }
 
@@ -59,7 +27,7 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
   const [removed, setRemoved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const { photo: previousPhoto } = useBeanPhoto(bean, true)
+  const { photo: previousPhoto } = useRoomPhoto('bean-photos', bean, true)
   usePhotoPaste(busy, photo => { setFile(photo); setRemoved(false) }, setError)
   const hasPhoto = Boolean(file || (!removed && (bean?.photo_path || bean?.photo)))
   return <form className="panel bean-form" onSubmit={async e => {

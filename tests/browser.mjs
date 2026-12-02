@@ -91,6 +91,7 @@ const server = createServer(async (request, response) => {
     }
     if (path.startsWith('/storage/v1/object/')) {
       const key = decodeURIComponent(path.replace('/storage/v1/object/authenticated/', '').replace('/storage/v1/object/', ''))
+      if (process.env.LOADING_ONLY && request.method === 'GET') loadingRequests.push({ path, key })
       if (request.method === 'POST') { for await (const chunk of request) {} photos.set(key, await readFile('public/icon-192.png')); return reply(response, { Key: key }) }
       if (request.method === 'DELETE') { const data = await body(request); for (const name of data.prefixes) photos.delete(key + '/' + name); return reply(response, []) }
       const photo = photos.get(key)
@@ -387,6 +388,14 @@ try {
   const first = await mobile.newPage()
   const second = await desktop.newPage()
   if (process.env.LOADING_ONLY) {
+    grinder.photo_path = room.id + '/grinder.png'
+    beans[0].photo_path = room.id + '/bean.png'
+    basket.photo_path = room.id + '/basket.png'
+    baskets.push({ ...basket, id: crypto.randomUUID(), name: 'Zweites Testsieb', photo_path: null })
+    const testPhoto = await readFile('public/icon-192.png')
+    photos.set('equipment/' + grinder.photo_path, testPhoto)
+    photos.set('equipment/' + basket.photo_path, testPhoto)
+    photos.set('bean-photos/' + beans[0].photo_path, testPhoto)
     const [today, yesterday, tomorrow] = await first.evaluate(() => {
       const now = new Date()
       return [0, -1, 1].map(offset => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime())
@@ -405,6 +414,10 @@ try {
     assert.equal(startup.length, 1)
     assert.equal(startup[0].query.limit, '10')
     assert.ok(!loadingRequests.some(call => call.path.includes('bean_packages') || call.path.includes('diary_brew_context')))
+    assert.ok(!loadingRequests.some(call => /\/(grinders|baskets|profiles)$/.test(call.path) || call.key?.startsWith('equipment/')),
+      'The first home cards do not require profiles or equipment')
+    await first.locator('.history-entry .photo img').first().waitFor()
+    assert.equal(loadingRequests.filter(call => call.key?.startsWith('bean-photos/')).length, 1)
     const homeOrder = await first.locator('.home-screen .section-heading h2, .chronicle .section-heading h2, .chronicle .history-entry time')
       .evaluateAll(entries => entries.map(entry => entry.getAttribute('datetime') ?? entry.textContent))
     const newest = visibleShots().slice(0, 10).map(shot => shot.brewed_at)
@@ -489,14 +502,42 @@ try {
     await manual.click()
     await waitForCards(second, 40)
 
-    await first.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Start', exact: true }).click()
+    const mobileNav = first.getByRole('navigation', { name: 'Hauptnavigation' })
+    const photoLoads = path => loadingRequests.filter(call => call.key === path).length
+    await mobileNav.getByRole('button', { name: 'Start', exact: true }).click()
     await first.getByRole('heading', { name: 'Heute', exact: true }).waitFor()
+    await first.locator('.brew-hero').click()
+    await first.locator('.shot-form').waitFor()
+    assert.ok(loadingRequests.some(call => call.path.endsWith('/profiles')), 'The brew flow loads profiles when needed')
+    assert.equal(photoLoads('equipment/' + basket.photo_path), 0)
+    await first.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
+    const basketCard = first.locator('.basket-picker .bean-picture-card').filter({ hasText: 'Eigenes Sieb' })
+    const basketPhoto = basketCard.locator('.photo img')
+    await basketCard.scrollIntoViewIfNeeded()
+    await basketPhoto.waitFor()
+    assert.equal(photoLoads('equipment/' + basket.photo_path), 1)
+
+    const remotePhotoUrl = origin.replace('127.0.0.1', 'localhost') + '/icon-192.png'
+    const showRemotePhoto = () => first.evaluate(async url => {
+      const img = new Image()
+      img.src = url
+      await img.decode()
+    }, remotePhotoUrl)
+    await showRemotePhoto()
+    await first.waitForFunction(url => caches.match(url).then(Boolean), remotePhotoUrl)
     await mobile.setOffline(true)
+    await first.reload()
+    await basketCard.scrollIntoViewIfNeeded()
+    await basketPhoto.waitFor()
+    await showRemotePhoto()
+    assert.equal(photoLoads('equipment/' + basket.photo_path), 1, 'A saved equipment photo is available after an offline reload')
+    await first.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click()
+    await first.locator('.history-entry .photo img').first().waitFor()
     await first.clock.setFixedTime(new Date(tomorrow))
     await first.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await first.locator('.home-screen').getByRole('heading', { name: 'Gestern', exact: true }).waitFor()
     await waitForCards(first, 10)
-    console.log('Home date groups and offline day rollover, initial 10, single-row update, auto-load, search, retry, shifted offsets, manual fallback, star clicks and steady hero hover passed.')
+    console.log('Minimal home requests, on-demand profiles and equipment, offline image caches, date groups, history loading, star clicks and steady hero hover passed.')
   } else {
   await Promise.all([login(first, 'alex@example.test'), login(second, 'sam@example.test')])
   const navigationContext = await browser.newContext(devices['iPhone 13'])

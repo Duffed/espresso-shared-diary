@@ -1,6 +1,12 @@
 import type { Basket, Shot } from './model'
 import { formatNumber } from './model'
 import { Photo } from './ui'
+import { useRoomPhoto } from './RoomPhoto'
+
+function BasketPhoto({ basket }: { basket: Basket }) {
+  const { element, photo } = useRoomPhoto('equipment', basket)
+  return photo ? <Photo photo={photo} elementRef={element} /> : <span ref={element} className="basket-placeholder" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M7 15h34M11 15l4 24h18l4-24M15 22h18M17 28h14M19 34h10"/><ellipse cx="24" cy="12" rx="17" ry="5" /></svg></span>
+}
 
 export function BasketPicker({ baskets, shots, user, value, onChange }: {
   baskets: Basket[]; shots: Shot[]; user: string; value: string; onChange: (id: string) => void
@@ -11,7 +17,7 @@ export function BasketPicker({ baskets, shots, user, value, onChange }: {
   const others = baskets.filter(basket => (!basket.archived || basket.id === value) && !featured.some(item => item.id === basket.id))
   const card = (basket: Basket) => <button type="button" className="bean-picture-card" key={basket.id} aria-pressed={basket.id === value} onClick={() => onChange(basket.id)}>
     <span className="bean-picture">
-      {basket.photo ? <Photo photo={basket.photo} /> : <span className="basket-placeholder" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M7 15h34M11 15l4 24h18l4-24M15 22h18M17 28h14M19 34h10"/><ellipse cx="24" cy="12" rx="17" ry="5" /></svg></span>}
+      <BasketPhoto basket={basket} />
       <span className="selection-tick" aria-hidden="true">{basket.id === value ? '✓' : ''}</span>
     </span><strong>{basket.name}</strong><small>{basket.capacity != null ? formatNumber(basket.capacity) + ' g' : 'Sieb'}{basket.archived ? ' · Archiviert' : ''}</small>
   </button>

@@ -1,16 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { cachedRoom, inventoryParts, loadRoomParts, roomBasics, type RoomPart } from './data'
+import { cachedRoom, equipmentParts, inventoryParts, loadRoomParts, roomBasics, type RoomPart } from './data'
 import { DiaryError, type RoomData } from './model'
 import { errorText } from './ui'
 
-export function useRoomData(user: string, room: string, online: boolean, settings: boolean, inventory: boolean) {
+const configurationParts: RoomPart[] = [...equipmentParts, 'profiles']
+const settingsParts: RoomPart[] = [...configurationParts, 'invites']
+
+type RoomScopes = { settings: boolean; inventory: boolean; brew: boolean; details: boolean }
+
+function requestedParts({ settings, inventory, brew, details }: RoomScopes) {
+  const parts: RoomPart[] = settings ? settingsParts : brew ? configurationParts : details ? equipmentParts : []
+  return inventory ? [...parts, ...inventoryParts] : parts
+}
+
+export function useRoomData(user: string, room: string, online: boolean, { settings, inventory, brew, details }: RoomScopes) {
   const [data, setData] = useState<RoomData>()
   const [error, setError] = useState('')
   const active = useRef(false)
   const loaded = useRef(new Set<RoomPart>())
   const queue = useRef(Promise.resolve())
-  const scopes = useRef({ settings, inventory })
-  useEffect(() => { scopes.current = { settings, inventory } }, [settings, inventory])
+  const scopes = useRef({ settings, inventory, brew, details })
+  useEffect(() => { scopes.current = { settings, inventory, brew, details } }, [settings, inventory, brew, details])
 
   const refresh = useCallback((parts: readonly RoomPart[], onlyMissing = false) => {
     if (!navigator.onLine) return Promise.resolve()
@@ -52,27 +62,26 @@ export function useRoomData(user: string, room: string, online: boolean, setting
     if (!online || !settings) return
     // Membership may change while this device is away from the settings page.
     if (loaded.current.has('access')) void refresh(['access'])
-    void refresh(['invites'], true)
   }, [online, refresh, settings])
 
+  const refreshNeeded = useCallback(() => refresh(requestedParts(scopes.current), true), [refresh])
   useEffect(() => {
-    if (online && inventory) void refresh(inventoryParts, true)
-  }, [online, refresh, inventory])
+    if (online) void refreshNeeded()
+  }, [online, refreshNeeded, settings, inventory, brew, details])
 
   const changed = useCallback((part: RoomPart) => {
-    if (inventoryParts.includes(part) && !scopes.current.inventory) {
+    if (!roomBasics.includes(part) && !requestedParts(scopes.current).includes(part)) {
       loaded.current.delete(part)
     } else if (loaded.current.has(part)) {
       void refresh([part])
     }
   }, [refresh])
-  const reconnect = useCallback(() => refresh([
-    ...roomBasics, ...(scopes.current.settings ? ['invites' as const] : []),
-    ...(scopes.current.inventory ? inventoryParts : []),
-  ]), [refresh])
+  const reconnect = useCallback(() => refresh([...roomBasics, ...requestedParts(scopes.current)]), [refresh])
   const refreshSettings = useCallback(() => refresh(['access', 'invites', 'grinders', 'baskets', 'profiles']), [refresh])
   const refreshProfiles = useCallback(() => refresh(['profiles']), [refresh])
   const refreshBeans = useCallback(() => refresh(['beans', ...inventoryParts]), [refresh])
   const inventoryReady = !online || loaded.current.has('packages') || Boolean(error)
-  return { data, error, changed, reconnect, refreshSettings, refreshProfiles, refreshBeans, inventoryReady }
+  const settingsReady = !online || settingsParts.every(part => loaded.current.has(part))
+  const brewReady = inventoryReady && (!online || configurationParts.every(part => loaded.current.has(part)))
+  return { data, error, changed, reconnect, refreshSettings, refreshProfiles, refreshBeans, refreshNeeded, inventoryReady, settingsReady, brewReady }
 }

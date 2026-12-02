@@ -8,6 +8,7 @@ import { decimal, DiaryError, formatNumber, grinderName, validateRoomPassword, t
 import { errorText, Notice, Photo } from './ui'
 import { PhotoPicker } from './PhotoPicker'
 import { usePhotoPaste } from './usePhotoPaste'
+import { EquipmentPhoto, useRoomPhoto } from './RoomPhoto'
 import { ArchiveIcon, TrashIcon } from './Icons'
 
 function SettingNumber({ name, label, initial, min, max, step }: { name: string; label: string; initial: number; min: number; max: number; step: number }) {
@@ -36,6 +37,7 @@ function EquipmentForm({ draft, room, onClose, onSaved }: {
 }) {
   const grinder = draft.kind === 'grinders' ? draft.item : undefined
   const basket = draft.kind === 'baskets' ? draft.item : undefined
+  const { photo: previousPhoto } = useRoomPhoto('equipment', draft.item, true)
   const [brand, setBrand] = useState(grinder?.brand ?? '')
   const [model, setModel] = useState(grinder?.model ?? '')
   const [file, setFile] = useState<File>()
@@ -193,7 +195,7 @@ function EquipmentForm({ draft, room, onClose, onSaved }: {
           </button>)}</div>
       </fieldset>
     </>}
-    <PhotoPicker photo={file ?? (!clearImage && !basketImage && !selected ? draft.item?.photo : undefined)}
+    <PhotoPicker photo={file ?? (!clearImage && !basketImage && !selected ? previousPhoto : undefined)}
       url={basketImage ? basketImageUrl(basketImage) : selected?.image_url ?? (!file && !clearImage ? grinder?.image_url : null)}
       hasPhoto={hasImage} busy={busy} label={draft.kind === 'grinders' ? 'Mühlenfoto' : 'Siebfoto'}
       onPhoto={photo => { setFile(photo); setBasketImage(undefined); setSelected(undefined); setClearImage(false); setAccepted(false) }}
@@ -303,7 +305,7 @@ export function Admin({ data, refresh, admin }: { admin: boolean; data: RoomData
     {admin && <><SettingsGroup title="Mühlen" subtitle={data.grinders.filter(item => !item.archived).length + ' aktiv · Mahlgrad & Skala'} icon="M6 3h12l-2 6H8L6 3Zm2 6v4h8V9M7 13h10v8H7v-8Zm3 4h4"><div className="section-heading"><h3>Mühlen</h3>
         <button type="button" onClick={() => setDraft({ kind: 'grinders' })}>Hinzufügen</button></div>
         <ul className="admin-list">{data.grinders.map(item => <li key={item.id}>
-          <Photo photo={item.photo} url={item.image_url} /><span>{grinderName(item)}{item.archived && <small>Archiviert</small>}
+          <EquipmentPhoto item={item} url={item.image_url} /><span>{grinderName(item)}{item.archived && <small>Archiviert</small>}
             {item.source_url && <small><a href={item.source_url} target="_blank" rel="noreferrer">Bildquelle</a></small>}</span>
           <button type="button" className="quiet" onClick={() => setDraft({ kind: 'grinders', item })}>Bearbeiten</button>
           <button type="button" className="quiet" disabled={busy} onClick={() => void change(() =>
@@ -316,7 +318,7 @@ export function Admin({ data, refresh, admin }: { admin: boolean; data: RoomData
     <SettingsGroup title="Siebe" subtitle={data.baskets.filter(item => !item.archived).length + ' aktiv · Größe & Kapazität'} icon="M3 7h18M5 7l2 13h10l2-13M8 11h8M9 15h6"><div className="section-heading"><h3>Siebe</h3>
         <button type="button" onClick={() => setDraft({ kind: 'baskets' })}>Hinzufügen</button></div>
         <ul className="admin-list">{data.baskets.map(item => <li key={item.id}>
-          <Photo photo={item.photo} /><span>{item.name}{item.archived && <small>Archiviert</small>}</span>
+          <EquipmentPhoto item={item} /><span>{item.name}{item.archived && <small>Archiviert</small>}</span>
           <button type="button" className="quiet" onClick={() => setDraft({ kind: 'baskets', item })}>Bearbeiten</button>
           <button type="button" className="quiet" disabled={busy} onClick={() => void change(() =>
             api.from('baskets').update({ archived: !item.archived }).eq('id', item.id))}>

@@ -72,19 +72,17 @@ export async function loadRooms(user: string) {
   return data
 }
 
-async function attachPhotos<T extends Grinder | Basket>(items: T[], previous: T[]) {
-  const saved = new Map(previous.map(item => [item.photo_path, item.photo]))
-  return Promise.all(items.map(async item => {
-    if (!item.photo_path) return item
-    const old = saved.get(item.photo_path)
-    if (old) return { ...item, photo: old }
-    const { data } = await api.storage.from('equipment').download(item.photo_path)
-    return data ? { ...item, photo: data } : item
-  }))
+function keepCachedPhotos<T extends Bean | Grinder | Basket>(items: T[] | undefined, previous: T[] = []) {
+  const saved = new Map(previous.filter(item => item.photo_path && item.photo).map(item => [item.photo_path, item.photo]))
+  return items?.map(item => {
+    const photo = saved.get(item.photo_path)
+    return photo ? { ...item, photo } : item
+  }) ?? previous
 }
 
 export type RoomPart = 'access' | 'invites' | 'grinders' | 'baskets' | 'profiles' | 'beans' | 'packages' | 'adjustments'
-export const roomBasics: RoomPart[] = ['access', 'grinders', 'baskets', 'profiles', 'beans']
+export const roomBasics: RoomPart[] = ['access', 'beans']
+export const equipmentParts: RoomPart[] = ['grinders', 'baskets']
 export const inventoryParts: RoomPart[] = ['packages', 'adjustments']
 
 export async function loadRoomParts(user: string, roomId: string, parts: readonly RoomPart[]) {
@@ -114,19 +112,10 @@ export async function loadRoomParts(user: string, roomId: string, parts: readonl
     await clearRoomViews(user, room => room === roomId).catch(() => {})
     throw new DiaryError('Du hast keinen Zugriff mehr auf diesen Raum.')
   }
-  const [grindersWithPhotos, basketsWithPhotos] = await Promise.all([
-    grinders && attachPhotos(grinders, previous?.grinders ?? []),
-    baskets && attachPhotos(baskets, previous?.baskets ?? []),
-  ])
-  const savedBeanPhotos = new Map(previous?.beans?.map(bean => [bean.photo_path, bean.photo]))
-  const beansWithPhotos = beans?.map(bean => {
-    const photo = savedBeanPhotos.get(bean.photo_path)
-    return photo ? { ...bean, photo } : bean
-  })
   const data: RoomData = {
     room: currentRoom, members: currentMembers, invites: invites ?? previous?.invites ?? [],
-    grinders: grindersWithPhotos ?? previous?.grinders ?? [], baskets: basketsWithPhotos ?? previous?.baskets ?? [],
-    profiles: profiles ?? previous?.profiles ?? [], beans: beansWithPhotos ?? previous?.beans ?? [],
+    grinders: keepCachedPhotos(grinders, previous?.grinders), baskets: keepCachedPhotos(baskets, previous?.baskets),
+    profiles: profiles ?? previous?.profiles ?? [], beans: keepCachedPhotos(beans, previous?.beans),
     packages: wanted.has('packages') ? packages : previous?.packages,
     packageAdjustments: adjustments ?? previous?.packageAdjustments ?? [],
     shots: [],
@@ -136,17 +125,20 @@ export async function loadRoomParts(user: string, roomId: string, parts: readonl
 }
 
 const photoRequests = new Map<string, Promise<Blob | undefined>>()
+export type RoomPhotoBucket = 'bean-photos' | 'equipment'
 
-export function loadBeanPhoto(user: string, room: string, path: string) {
-  const key = JSON.stringify([user, room, path])
+export function loadRoomPhoto(user: string, room: string, bucket: RoomPhotoBucket, path: string) {
+  // Keep the existing bean keys readable and separate equipment paths in the same store.
+  const cacheKey: [string, string, string] = [user, room, bucket === 'equipment' ? 'equipment:' + path : path]
+  const key = JSON.stringify(cacheKey)
   const existing = photoRequests.get(key)
   if (existing) return existing
   const request = (async () => {
-    const db = await viewsDatabase()
-    const cached = await db.get('beanPhotos', [user, room, path])
+    const db = await viewsDatabase().catch(() => undefined)
+    const cached = await db?.get('beanPhotos', cacheKey).catch(() => undefined)
     if (cached || !navigator.onLine) return cached
-    const response = await api.storage.from('bean-photos').download(path)
-    if (response.data) await db.put('beanPhotos', response.data, [user, room, path]).catch(() => {})
+    const response = await api.storage.from(bucket).download(path)
+    if (response.data) await db?.put('beanPhotos', response.data, cacheKey).catch(() => {})
     return response.data ?? undefined
   })().finally(() => photoRequests.delete(key))
   photoRequests.set(key, request)

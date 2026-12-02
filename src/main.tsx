@@ -2,7 +2,8 @@ import { InstallHelp } from './InstallHelp'
 import { BasketIcon, BeanIcon, CalendarIcon, EditIcon, GrindIcon, HistoryIcon, LogoutIcon, PressureIcon, ProfileIcon, ReloadIcon, SettingsIcon, TimerIcon, TrashIcon } from './Icons'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BeanPhoto, BeanPhotoUser, Beans } from './Beans'
+import { BeanPhoto, Beans } from './Beans'
+import { RoomPhotoUser } from './RoomPhoto'
 import { Admin } from './Admin'
 import { GlassEffects } from './GlassEffects'
 import { Appearance } from './Appearance'
@@ -192,18 +193,20 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const homeDay = useLocalDay(homeOpen)
   const historyOpen = !form && page === 'history'
   const beansOpen = !form && page === 'beans'
-  const { data, error: roomError, changed: roomChanged, reconnect, refreshSettings, refreshProfiles, refreshBeans, inventoryReady } =
-    useRoomData(user, room, online, !form && page === 'settings' && !guest, Boolean(form || beansOpen))
+  const settingsOpen = !form && page === 'settings'
+  const { data, error: roomError, changed: roomChanged, reconnect, refreshSettings, refreshProfiles, refreshBeans,
+    refreshNeeded, inventoryReady, settingsReady, brewReady } = useRoomData(user, room, online, {
+    settings: settingsOpen && !guest, inventory: Boolean(form || beansOpen), brew: Boolean(form), details: Boolean(selectedShot),
+  })
   const canWrite = !guest || data?.room.guests_can_write === true
   const brewSession = form ? formToken ?? 'open' : undefined
   const views = useShotViews(user, room, online, historyFilter, homeOpen,
     historyOpen, brewSession, beansOpen, historyOptionsRequested)
   const [preparedForm, setPreparedForm] = useState<string>()
   useEffect(() => {
-    if (brewSession && (!online || (views.brew.fresh && inventoryReady))) setPreparedForm(brewSession)
-  }, [brewSession, inventoryReady, online, views.brew.fresh])
+    if (brewSession && (!online || (views.brew.fresh && brewReady))) setPreparedForm(brewSession)
+  }, [brewSession, brewReady, online, views.brew.fresh])
   const { changed: shotChanged, refreshRecent, markStale } = views
-  const settingsOpen = !form && page === 'settings'
   const activeView = useRef({ historyOpen, beansOpen, settingsOpen })
   useEffect(() => { activeView.current = { historyOpen, beansOpen, settingsOpen } }, [historyOpen, beansOpen, settingsOpen])
   const active = useRef(false)
@@ -365,6 +368,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const validLocalShots = localShots.filter(shot => !queued.some(item => item.shot.id === shot.id && item.error))
   const visible = <T extends { id: string },>(shots: T[]) => shots.filter(shot => !deletions.some(entry => entry.shot.id === shot.id))
   const recentShots = views.recent ?? data.shots.slice(0, homeShotLimit)
+  const homeWaiting = homeOpen && online && !views.recent && !data.shots.length
   const homeShots = visible(mergeShots(recentShots, localShots)).slice(0, homeShotLimit)
   const yesterday = localMidnight(new Date(homeDay), -1)
   const tomorrow = localMidnight(new Date(homeDay), 1)
@@ -444,7 +448,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   }
   return <div className="room-view">
     {!form && page !== 'home' && <h1 className="page-title">{({ history: 'Verlauf', beans: 'Bohnen', settings: 'Einstellungen' })[page]}</h1>}
-    <Notice>{error || roomError || views.recentError}</Notice>
+    <Notice>{error || roomError || (!homeWaiting && views.recentError)}</Notice>
     {deletions.length > 0 && <div className="undo-deletions" role="region" aria-label="Löschungen rückgängig machen">
       {deletions.map(({ shot, saving }) => <div className="undo-deletion" key={shot.id}>
         <span role="status">{timestamp.format(new Date(shot.brewed_at))}: {saving ? 'Wird gelöscht …' : 'Bezug entfernt · 8 Sekunden zum Rückgängigmachen'}</span>
@@ -453,14 +457,19 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
     </div>}
     <div className="room-content" key={form ? 'form' : page}>
     {form ? online && preparedForm !== brewSession ? <section className="panel">
-      <Notice>{views.brew.error || 'Bezug wird vorbereitet …'}</Notice>
+      <Notice>{views.brew.error || roomError || 'Bezug wird vorbereitet …'}</Notice>
       {views.brew.error && <button onClick={views.brew.retry}>Erneut versuchen</button>}
+      {roomError && !brewReady && <button onClick={() => void refreshNeeded()}>Raumdaten erneut laden</button>}
       <button onClick={() => setForm(undefined)}>Abbrechen</button>
     </section> : <ShotForm key={form === true ? 'new' : form.id} data={{ ...data, shots: brewShots }} user={user}
       refreshProfiles={refreshProfiles} refreshBeans={refreshBeans}
       editing={form === true ? undefined : form} draftKey={`espresso-draft:${user}:${room}:${formToken}`} stage={stage} onStageChange={setStage} onSave={save} onClose={() => setForm(undefined)} /> : <>
     {guest && <p className="meta">Gastzugang · {canWrite ? 'Bezüge hinzufügen erlaubt' : 'Nur lesen'}</p>}
-    {page === 'home' && <section className="home-screen">
+    {homeWaiting && <section className="panel">
+      <Notice>{views.recentError || 'Bezüge werden geladen …'}</Notice>
+      {views.recentError && <button type="button" onClick={() => void refreshRecent()}>Erneut versuchen</button>}
+    </section>}
+    {homeOpen && !homeWaiting && <section className="home-screen">
       <button className="brew-hero" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span className="hero-cup"><Cup /></span><span><small>Zeit für Espresso</small><strong>Neuer Bezug</strong><span>In fünf Schritten zu deinem Kaffee</span></span><b>＋</b></button>
 
       <div className="home-links"><button onClick={() => setPage('history')}><span><HistoryIcon /></span><strong>Verlauf</strong><small>Bezüge entdecken →</small></button><button onClick={() => setPage('beans')}><span><BeanIcon /></span><strong>Deine Bohnen</strong><small>{data.beans?.length ?? 0} Kaffeesorten →</small></button></div>
@@ -475,8 +484,12 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
       <Beans data={{ ...data, shots: usageShots }} pendingIds={validLocalShots.map(shot => shot.id)}
         refresh={async () => { await refreshBeans(); markStale() }} hideHeading />
     </>)}
-    {page === 'settings' && <><Appearance /><DialSettings user={user} />{online && !guest ? <Admin data={data} refresh={refreshSettings} admin={admin} /> : <p className="panel">Zum Ändern der Einstellungen brauchst du eine Internetverbindung.</p>}</>}
-    {(page === 'history' || page === 'home') && <>
+    {settingsOpen && <><Appearance /><DialSettings user={user} />
+      {online && !guest ? settingsReady ? <Admin data={data} refresh={refreshSettings} admin={admin} /> : <section className="panel">
+        <Notice>{roomError || 'Raumeinstellungen werden geladen …'}</Notice>
+        {roomError && <button type="button" onClick={() => void refreshNeeded()}>Erneut versuchen</button>}
+      </section> : <p className="panel">Zum Ändern der Einstellungen brauchst du eine Internetverbindung.</p>}</>}
+    {(historyOpen || (homeOpen && !homeWaiting)) && <>
       {historyOpen && <HistoryFilters value={historyFilter} onChange={changeHistoryFilter} onExpand={() => setHistoryOptionsRequested(true)}
         options={views.options ?? historyOptions(mergeShots(historyShots, recentShots))} beans={data.beans ?? []} count={historyShots.length} />}
       <section className="chronicle">
@@ -496,7 +509,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
         <button type="button" onClick={views.history.retry}>Erneut versuchen</button>
       </div> : <HistoryLoadMore more={Boolean(moreHistory)} loading={views.history.loading} loadMore={views.history.loadMore} />)}
     </>}
-    <button type="button" className="primary quick-brew" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span aria-hidden="true">＋</span> Neuer Bezug</button>
+    {!homeWaiting && <button type="button" className="primary quick-brew" disabled={!canWrite} onClick={() => { if (canWrite) setForm(true) }}><span aria-hidden="true">＋</span> Neuer Bezug</button>}
 
     </>}
     </div>
@@ -626,7 +639,7 @@ function Workspace({ user }: { user: string }) {
       {online && (creating || invitation) && <RoomForm key={invitation?.id ?? 'create'} invitation={invitation}
         onDone={id => { selectRoom(id); clearInvitation(); setInvitation(null); setCreating(false); void refreshRooms() }}
         onCancel={() => { clearInvitation(); setInvitation(null); setCreating(false) }} />}
-      {selected ? <BeanPhotoUser.Provider value={user}><RoomView key={selected} room={selected} user={user} online={online} pending={pending} synced={synced} synchronize={synchronize} /></BeanPhotoUser.Provider>
+      {selected ? <RoomPhotoUser.Provider value={user}><RoomView key={selected} room={selected} user={user} online={online} pending={pending} synced={synced} synchronize={synchronize} /></RoomPhotoUser.Provider>
         : !creating && !invitation && <div className="panel empty"><Cup /><h1>Deine Räume</h1>
           <p>{loading ? 'Räume werden geladen …' : online ? 'Erstelle einen Raum oder öffne einen Einladungslink.' : 'Auf diesem Gerät ist noch kein Raum offline verfügbar.'}</p></div>}
       {pending.filter(item => !rooms.some(room => room.id === item.shot.room_id)).map(item =>

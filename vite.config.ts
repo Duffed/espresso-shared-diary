@@ -57,7 +57,15 @@ export default defineConfig(({ mode }) => ({
         purpose: 'any maskable',
       })),
     },
-    workbox: { navigateFallbackDenylist: [/^\/api\//], globPatterns: ['**/*.{js,css,html,png,svg,woff2}'] },
+    workbox: {
+      navigateFallbackDenylist: [/^\/api\//],
+      globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+      runtimeCaching: [{
+        urlPattern: ({ request, sameOrigin }) => request.destination === 'image' && !sameOrigin,
+        handler: 'CacheFirst',
+        options: { cacheName: 'espresso-remote-images', cacheableResponse: { statuses: [0, 200] } },
+      }],
+    },
   })],
   server: { fs: { deny: ['.env', '.env.*', '.dev.vars*', '*.{crt,pem}', '**/.git/**'] } },
 }))

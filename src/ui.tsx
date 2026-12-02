@@ -27,7 +27,7 @@ export function Photo({ photo, url, className = '', elementRef }: { photo?: Blob
   const src = local ?? url
   useEffect(() => setBroken(false), [src])
   return <span ref={elementRef} className={'photo ' + className} aria-hidden="true">
-    {src && !broken ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> :
+    {src && !broken ? <img src={src} alt="" loading={photo ? undefined : 'lazy'} referrerPolicy="no-referrer" onError={() => setBroken(true)} /> :
       <span className="photo-placeholder">◉</span>}
   </span>
 }
