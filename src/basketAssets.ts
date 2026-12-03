@@ -7,7 +7,10 @@ const originals: Record<string,string> = {
   "0db58595510a535010fa0917a1cc88dea6a1859679f7f6df983faa215f246f71": "22g",
   "cf9cec42c4bd1084c7830ff4724623635e392ef886dab0b9831f20b3a5d91680": "stepdown"
 }
+const originalSizes = new Set([79312, 92911, 97897, 99371, 104358, 97559])
+
 export async function transparentBasket(photo: Blob): Promise<string | undefined> {
+ if (!originalSizes.has(photo.size)) return
  const bytes = await photo.arrayBuffer()
  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2,'0')).join('')
  const id = originals[hash]

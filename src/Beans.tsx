@@ -7,7 +7,8 @@ import { api } from './data'
 import { decimal, DiaryError, type Bean, type BeanPackage, type BeanData } from './model'
 import { errorText, Notice, Photo } from './ui'
 import { PhotoPicker } from './PhotoPicker'
-import { usePhotoPaste } from './usePhotoPaste'
+import { usePhotoInput } from './usePhotoInput'
+import { photoExtension } from './photoUpload'
 import { useRoomPhoto } from './RoomPhoto'
 
 export function BeanPhoto({ bean }: { bean: Bean }) {
@@ -28,10 +29,12 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const { photo: previousPhoto } = useRoomPhoto('bean-photos', bean, true)
-  usePhotoPaste(busy, photo => { setFile(photo); setRemoved(false) }, setError)
+  const { choosePhoto, preparing } = usePhotoInput(busy, photo => { setFile(photo); setRemoved(false) }, setError)
   const hasPhoto = Boolean(file || (!removed && (bean?.photo_path || bean?.photo)))
   return <form className="panel bean-form" onSubmit={async e => {
-    e.preventDefault(); const fields = new FormData(e.currentTarget); setBusy(true); setError('')
+    e.preventDefault()
+    if (busy || preparing) return
+    const fields = new FormData(e.currentTarget); setBusy(true); setError('')
     const id = bean?.id ?? beanKey
     let uploaded: string | undefined
     let saved = false
@@ -43,9 +46,7 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
       if (trackPackage && (grams == null || grams <= 0 || grams > 100000)) throw new DiaryError('Prüfe die Packungsmenge.')
       if (!values.name) throw new DiaryError('Bitte gib einen Namen für die Kaffeesorte ein.')
       if (file) {
-        const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as Record<string, string>)[file.type]
-        if (!extension || file.size > 5242880) throw new DiaryError('Wähle ein JPG-, PNG- oder WebP-Bild bis 5 MB.')
-        const path = `${room}/${id}/${crypto.randomUUID()}.${extension}`
+        const path = `${room}/${id}/${crypto.randomUUID()}.${photoExtension(file)}`
         const upload = await api.storage.from('bean-photos').upload(path, file)
         if (upload.error) throw new DiaryError('Das Foto konnte nicht hochgeladen werden. Prüfe deine Verbindung. Die Migration für Bohnenfotos muss in Supabase eingerichtet sein.')
         uploaded = path; values.photo_path = path
@@ -65,9 +66,9 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
       setError(errorText(reason, 'Bohne konnte nicht gespeichert werden. Bitte prüfe die Verbindung und versuche es erneut.'))
     } finally { setBusy(false) }
   }}>
-    <fieldset className="wizard-fields" disabled={busy}>
-      <PhotoPicker photo={file ?? (!removed ? previousPhoto : undefined)} hasPhoto={hasPhoto} busy={busy} label="Bohnenfoto"
-        onPhoto={photo => { setFile(photo); setRemoved(false) }} onRemove={() => { setFile(undefined); setRemoved(true) }} onError={setError} />
+    <fieldset className="wizard-fields" disabled={busy || preparing}>
+      <PhotoPicker photo={file ?? (!removed ? previousPhoto : undefined)} hasPhoto={hasPhoto} busy={busy || preparing} preparing={preparing} label="Bohnenfoto"
+        onPhoto={choosePhoto} onRemove={() => { setFile(undefined); setRemoved(true) }} />
       <label>Kaffeesorte<input name="name" required maxLength={100} defaultValue={bean?.name ?? ''} /></label>
       <label>Rösterei · optional<input name="roaster" maxLength={100} defaultValue={bean?.roaster ?? ''} /></label>
       {!bean && packagesEnabled && <><label className="check"><input type="checkbox" checked={trackPackage} onChange={e => setTrackPackage(e.target.checked)} />Erste Packung erfassen</label>{trackPackage && <><PackageAmount value={quantity} onChange={setQuantity} /><label>Geöffnet am<input type="datetime-local" step="1" required value={opened} onChange={e => setOpened(e.target.value)} /></label></>}</>}

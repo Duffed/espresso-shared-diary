@@ -7,7 +7,8 @@ import { api } from './data'
 import { decimal, DiaryError, formatNumber, grinderName, validateRoomPassword, type Basket, type Grinder, type ImageResult, type RoomData } from './model'
 import { errorText, Notice, Photo } from './ui'
 import { PhotoPicker } from './PhotoPicker'
-import { usePhotoPaste } from './usePhotoPaste'
+import { usePhotoInput } from './usePhotoInput'
+import { photoExtension } from './photoUpload'
 import { EquipmentPhoto, useRoomPhoto } from './RoomPhoto'
 import { ArchiveIcon, TrashIcon } from './Icons'
 
@@ -50,7 +51,7 @@ function EquipmentForm({ draft, room, onClose, onSaved }: {
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  usePhotoPaste(busy, photo => {
+  const { choosePhoto, preparing } = usePhotoInput(busy, photo => {
     setFile(photo); setBasketImage(undefined); setSelected(undefined); setClearImage(false); setAccepted(false)
   }, setError)
   const hasImage = Boolean(file || basketImage || selected ||
@@ -87,6 +88,7 @@ function EquipmentForm({ draft, room, onClose, onSaved }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy || preparing) return
     const form = new FormData(event.currentTarget)
     const get = (name: string) => String(form.get(name) ?? '').trim()
     const id = draft.item?.id ?? crypto.randomUUID()
@@ -132,10 +134,7 @@ function EquipmentForm({ draft, room, onClose, onSaved }: {
         } finally { URL.revokeObjectURL(asset) }
       }
       if (photo) {
-        const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
-        const extension = extensions[photo.type]
-        if (!extension || photo.size > 5242880) throw new DiaryError('Wähle ein JPG-, PNG- oder WebP-Bild bis 5 MB.')
-        newPath = room + '/' + id + '/' + crypto.randomUUID() + '.' + extension
+        newPath = room + '/' + id + '/' + crypto.randomUUID() + '.' + photoExtension(photo)
         const result = await api.storage.from('equipment').upload(newPath, photo)
         if (result.error) throw result.error
         fields.photo_path = newPath
@@ -172,7 +171,7 @@ function EquipmentForm({ draft, room, onClose, onSaved }: {
       <Notice>{searchMessage}</Notice>
       {results.length > 0 && <div className="search-results">{results.map((result, index) =>
         <div key={result.image_url + index}>
-          <button type="button" aria-pressed={selected?.image_url === result.image_url} onClick={() => {
+          <button type="button" disabled={busy || preparing} aria-pressed={selected?.image_url === result.image_url} onClick={() => {
             setSelected(result); setFile(undefined); setClearImage(false); setAccepted(false)
           }}><Photo url={result.image_url} /><span>{result.title || 'Bild ' + (index + 1)}</span></button>
           <a href={result.source_url} target="_blank" rel="noreferrer">Quelle</a>
@@ -182,7 +181,7 @@ function EquipmentForm({ draft, room, onClose, onSaved }: {
         <label>Name<input name="name" required maxLength={100} defaultValue={basket?.name} /></label>
         <SettingNumber name="capacity" label="Kapazität (g)" initial={basket?.capacity ?? 18} min={0.1} max={999} step={0.1} />
       </div>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || preparing}>
         <legend>Siebbild auswählen</legend>
         <div className="tiles basket-images">{basketImages.map(image =>
           <button key={image.id} type="button" aria-label={image.name} title={image.name}
@@ -197,13 +196,13 @@ function EquipmentForm({ draft, room, onClose, onSaved }: {
     </>}
     <PhotoPicker photo={file ?? (!clearImage && !basketImage && !selected ? previousPhoto : undefined)}
       url={basketImage ? basketImageUrl(basketImage) : selected?.image_url ?? (!file && !clearImage ? grinder?.image_url : null)}
-      hasPhoto={hasImage} busy={busy} label={draft.kind === 'grinders' ? 'Mühlenfoto' : 'Siebfoto'}
-      onPhoto={photo => { setFile(photo); setBasketImage(undefined); setSelected(undefined); setClearImage(false); setAccepted(false) }}
-      onRemove={() => { setSelected(undefined); setBasketImage(undefined); setFile(undefined); setClearImage(true) }} onError={setError} />
+      hasPhoto={hasImage} busy={busy || preparing} preparing={preparing} label={draft.kind === 'grinders' ? 'Mühlenfoto' : 'Siebfoto'}
+      onPhoto={choosePhoto}
+      onRemove={() => { setSelected(undefined); setBasketImage(undefined); setFile(undefined); setClearImage(true) }} />
     {selected && <label className="check"><input type="checkbox" required checked={accepted}
       onChange={e => setAccepted(e.target.checked)} />Ich darf dieses Bild verwenden.</label>}
     <Notice>{error}</Notice>
-    <div className="actions"><button className="primary" disabled={busy}>Speichern</button>
+    <div className="actions"><button className="primary" disabled={busy || preparing}>Speichern</button>
       <button type="button" className="quiet" disabled={busy} onClick={onClose}>Abbrechen</button></div>
   </form>
 }

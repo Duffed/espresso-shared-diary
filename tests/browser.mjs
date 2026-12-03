@@ -92,11 +92,26 @@ const server = createServer(async (request, response) => {
     if (path.startsWith('/storage/v1/object/')) {
       const key = decodeURIComponent(path.replace('/storage/v1/object/authenticated/', '').replace('/storage/v1/object/', ''))
       if (process.env.LOADING_ONLY && request.method === 'GET') loadingRequests.push({ path, key })
-      if (request.method === 'POST') { for await (const chunk of request) {} photos.set(key, await readFile('public/icon-192.png')); return reply(response, { Key: key }) }
+      if (request.method === 'POST') {
+        if (process.env.PHOTO_ONLY) {
+          const chunks = []
+          for await (const chunk of request) chunks.push(chunk)
+          const form = await new Response(Buffer.concat(chunks), { headers: { 'Content-Type': request.headers['content-type'] } }).formData()
+          const file = [...form.values()].find(value => value instanceof Blob)
+          photos.set(key, Buffer.from(await file.arrayBuffer()))
+        } else {
+          for await (const chunk of request) {}
+          photos.set(key, await readFile('public/icon-192.png'))
+        }
+        return reply(response, { Key: key })
+      }
       if (request.method === 'DELETE') { const data = await body(request); for (const name of data.prefixes) photos.delete(key + '/' + name); return reply(response, []) }
       const photo = photos.get(key)
       if (!photo) return reply(response, {}, 404)
-      response.writeHead(200, { 'Content-Type': 'image/png' }); response.end(photo); return
+      const type = process.env.PHOTO_ONLY
+        ? ({ webp: 'image/webp', jpg: 'image/jpeg' })[key.split('.').at(-1)] ?? 'image/png'
+        : 'image/png'
+      response.writeHead(200, { 'Content-Type': type }); response.end(photo); return
     }
     if (path.startsWith('/rest/v1/')) {
       const user = userId(request)
@@ -135,7 +150,13 @@ const server = createServer(async (request, response) => {
       if (path.endsWith('/rpc/diary_brew_context')) return reply(response, visibleShots())
       if (path.endsWith('/rooms')) return reply(response, single ? room : [room])
       if (path.endsWith('/members')) return reply(response, members)
-      if (path.endsWith('/grinders')) return reply(response, [grinder])
+      if (path.endsWith('/grinders')) {
+        if (process.env.PHOTO_ONLY && request.method === 'PATCH') {
+          Object.assign(grinder, await body(request))
+          return reply(response, single ? grinder : [grinder])
+        }
+        return reply(response, [grinder])
+      }
       if (path.endsWith('/profiles')) {
         if (request.method === 'POST') { profiles.push({ ...await body(request), id: crypto.randomUUID(), archived: false, ever_used: false, sort_order: 2147483647 }); return reply(response, null, 201) }
         if (request.method === 'PATCH') { Object.assign(profiles.find(p => p.id === url.searchParams.get('id')?.replace(/^eq\./, '')), await body(request)); return reply(response, null) }
@@ -387,7 +408,92 @@ try {
   await mobile.grantPermissions(['clipboard-read', 'clipboard-write'])
   const first = await mobile.newPage()
   const second = await desktop.newPage()
-  if (process.env.LOADING_ONLY) {
+  if (process.env.PHOTO_ONLY) {
+    await login(first, 'alex@example.test')
+    await first.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Bohnen', exact: true }).click()
+    await first.getByRole('button', { name: '＋ Bohne', exact: true }).click()
+    await first.getByLabel('Kaffeesorte').fill('Bohne mit großem Foto')
+    const sourceSize = await first.getByLabel('Bohnenfoto', { exact: true }).evaluate(async input => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 3000
+      canvas.height = 2000
+      const context = canvas.getContext('2d')
+      const pixels = context.createImageData(canvas.width, canvas.height)
+      let random = 1
+      for (let index = 0; index < pixels.data.length; index += 4) {
+        random ^= random << 13
+        random ^= random >>> 17
+        random ^= random << 5
+        pixels.data[index] = random & 255
+        pixels.data[index + 1] = (random >>> 8) & 255
+        pixels.data[index + 2] = (random >>> 16) & 255
+        pixels.data[index + 3] = index < canvas.width * 4 * 120 ? 0 : 255
+      }
+      context.putImageData(pixels, 0, 0)
+      const original = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+      const files = new DataTransfer()
+      files.items.add(new File([original], 'gross.png', { type: 'image/png' }))
+      input.files = files.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+      return original.size
+    })
+    assert.ok(sourceSize > 5 * 1024 * 1024, 'Fixture exceeds the old selection limit')
+    const preview = first.locator('.photo-picker img')
+    await preview.waitFor({ timeout: 5000 })
+    await preview.evaluate(img => img.decode())
+    assert.equal(await preview.evaluate(img => Math.max(img.naturalWidth, img.naturalHeight)), 640)
+    await first.getByRole('button', { name: 'Bohne speichern', exact: true }).click()
+    const card = first.locator('.bean-card').filter({ hasText: 'Bohne mit großem Foto' })
+    const image = card.locator('img')
+    await image.waitFor()
+    const path = beans.find(bean => bean.name === 'Bohne mit großem Foto').photo_path
+    const uploadSize = photos.get('bean-photos/' + path).length
+    assert.ok(uploadSize < sourceSize / 10, 'The storage upload contains the compressed image')
+
+    const nav = first.getByRole('navigation', { name: 'Hauptnavigation' })
+    await nav.getByRole('button', { name: 'Einstellungen', exact: true }).click()
+    const grinderGroup = first.locator('.settings-group').filter({ has: first.locator('summary strong').filter({ hasText: /^Mühlen$/ }) })
+    await grinderGroup.locator('summary').click()
+    await grinderGroup.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+    const equipmentForm = grinderGroup.locator('form')
+    const pastedSize = await equipmentForm.evaluate(async form => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1800
+      canvas.height = 900
+      const context = canvas.getContext('2d')
+      const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height)
+      gradient.addColorStop(0, '#cea966')
+      gradient.addColorStop(1, '#432019')
+      context.fillStyle = gradient
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      const original = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.96))
+      const files = new DataTransfer()
+      files.items.add(new File([original], 'muehle.jpg', { type: 'image/jpeg' }))
+      form.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: files }))
+      return original.size
+    })
+    const grinderPreview = equipmentForm.locator('.photo-picker img')
+    await grinderPreview.waitFor()
+    assert.equal(await grinderPreview.evaluate(async img => { await img.decode(); return img.naturalWidth }), 640)
+    await equipmentForm.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await equipmentForm.waitFor({ state: 'hidden' })
+    assert.ok(grinder.photo_path.endsWith('.jpg'))
+    assert.ok(photos.get('equipment/' + grinder.photo_path).length < pastedSize)
+
+    await nav.getByRole('button', { name: 'Bohnen', exact: true }).click()
+    await image.waitFor()
+    await mobile.setOffline(true)
+    await first.reload()
+    await image.waitFor()
+    assert.deepEqual(await image.evaluate(async img => {
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')
+      context.drawImage(img, 0, 0)
+      return [img.naturalWidth, img.naturalHeight, context.getImageData(0, 0, 1, 1).data[3]]
+    }), [640, 427, 0], 'The offline image retains its reduced dimensions and transparency')
+    console.log(JSON.stringify({ photoUpload: { sourceBytes: sourceSize, uploadedBytes: uploadSize, dimensions: '3000x2000 -> 640x427', offline: true } }))
+  } else if (process.env.LOADING_ONLY) {
     grinder.photo_path = room.id + '/grinder.png'
     beans[0].photo_path = room.id + '/bean.png'
     basket.photo_path = room.id + '/basket.png'

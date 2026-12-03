@@ -13,21 +13,32 @@ export function Notice({ children }: { children: ReactNode }) {
   return children ? <p className="notice" role="status">{children}</p> : null
 }
 
+const photoUrls = new WeakMap<Blob, { url: string; references: number }>()
+
 export function Photo({ photo, url, className = '', elementRef }: { photo?: Blob; url?: string | null; className?: string; elementRef?: Ref<HTMLSpanElement> }) {
   const [local, setLocal] = useState<string>()
   const [broken, setBroken] = useState(false)
   useEffect(() => {
     if (!photo) { setLocal(undefined); return }
-    const objectUrl = URL.createObjectURL(photo)
-    setLocal(objectUrl)
+    const shared = photoUrls.get(photo) ?? { url: URL.createObjectURL(photo), references: 0 }
+    photoUrls.set(photo, shared)
+    shared.references++
+    setLocal(shared.url)
     let active = true
     void transparentBasket(photo).then(url => { if (active && url) setLocal(url) }).catch(() => {})
-    return () => { active = false; URL.revokeObjectURL(objectUrl) }
+    return () => {
+      active = false
+      shared.references--
+      if (shared.references === 0) {
+        URL.revokeObjectURL(shared.url)
+        photoUrls.delete(photo)
+      }
+    }
   }, [photo])
   const src = local ?? url
   useEffect(() => setBroken(false), [src])
   return <span ref={elementRef} className={'photo ' + className} aria-hidden="true">
-    {src && !broken ? <img src={src} alt="" loading={photo ? undefined : 'lazy'} referrerPolicy="no-referrer" onError={() => setBroken(true)} /> :
+    {src && !broken ? <img src={src} alt="" decoding="async" loading={photo ? undefined : 'lazy'} referrerPolicy="no-referrer" onError={() => setBroken(true)} /> :
       <span className="photo-placeholder">◉</span>}
   </span>
 }
