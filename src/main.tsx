@@ -8,7 +8,7 @@ import { Admin } from './Admin'
 import { GlassEffects } from './GlassEffects'
 import { Appearance } from './Appearance'
 import { DialSettings } from './DialSettings'
-import { SwipeToDelete } from './SwipeToDelete'
+import { SwipeActions } from './SwipeActions'
 import { ShotNote } from './ShotNote'
 import { ShotAdvice } from './ShotAdvice'
 import { ShotRating, ShotRatingSummary } from './ShotRating'
@@ -184,7 +184,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const [guest, setGuest] = useState(true)
   useEffect(() => { void api.auth.getSession().then(({ data }) => setGuest(Boolean(data.session?.user.is_anonymous))) }, [user])
   const [error, setError] = useState('')
-  const { page, setPage, form, setForm, stage, setStage, closeForm, formToken } = useRoomNavigation(user + ':' + room)
+  const { page, setPage, form, setForm, repeat, stage, setStage, closeForm, formToken } = useRoomNavigation(user + ':' + room)
   const [selectedShot, setSelectedShot] = useState<string | null>(null)
   useEffect(() => { setSelectedShot(null); document.getElementById('root')?.scrollTo({ top: 0 }) }, [page, form])
   const [historyFilter, setHistoryFilter] = useState({ ...emptyHistoryFilter })
@@ -201,11 +201,11 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const canWrite = !guest || data?.room.guests_can_write === true
   const brewSession = form ? formToken ?? 'open' : undefined
   const views = useShotViews(user, room, online, historyFilter, homeOpen,
-    historyOpen, brewSession, beansOpen, historyOptionsRequested)
+    historyOpen, repeat && stage === 4 ? undefined : brewSession, beansOpen, historyOptionsRequested)
   const [preparedForm, setPreparedForm] = useState<string>()
   useEffect(() => {
-    if (brewSession && (!online || (views.brew.fresh && brewReady))) setPreparedForm(brewSession)
-  }, [brewSession, brewReady, online, views.brew.fresh])
+    if (brewSession && (!online || (brewReady && (repeat || views.brew.fresh)))) setPreparedForm(brewSession)
+  }, [brewSession, brewReady, online, repeat, views.brew.fresh])
   const { changed: shotChanged, refreshRecent, markStale } = views
   const activeView = useRef({ historyOpen, beansOpen, settingsOpen })
   useEffect(() => { activeView.current = { historyOpen, beansOpen, settingsOpen } }, [historyOpen, beansOpen, settingsOpen])
@@ -399,7 +399,18 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
     const grinder = data.grinders.find(entry => entry.id === shot.grinder_id)
     const basket = data.baskets.find(entry => entry.id === shot.basket_id)
     const bean = data.beans?.find(bean => bean.id === shot.bean_id)
-    return <SwipeToDelete key={shot.id} enabled={!item && shot.author_id === user && online} onDelete={() => void deleteShot(shot)}><article className="panel entry history-entry" tabIndex={0} aria-haspopup="dialog" aria-label={`Bezug von ${shot.author_name} öffnen`} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setSelectedShot(shot.id) } }} onClick={event => {
+    const repeatShot = canWrite ? () => setForm(true, shot) : undefined
+    return <SwipeActions key={shot.id}
+      onDelete={!item && shot.author_id === user && online ? () => void deleteShot(shot) : undefined}
+      onRight={repeatShot ? { label: 'Wiederholen', icon: <ReloadIcon />, run: repeatShot } : undefined}>
+      <article className="panel entry history-entry" tabIndex={0} aria-haspopup="dialog"
+        aria-label={`Bezug von ${shot.author_name} öffnen`} aria-keyshortcuts={repeatShot ? 'ArrowRight' : undefined}
+        aria-description={repeatShot ? 'Pfeil rechts: Bezug wiederholen' : undefined}
+        onKeyDown={event => {
+          if (event.target !== event.currentTarget) return
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedShot(shot.id) }
+          if (event.key === 'ArrowRight' && repeatShot) { event.preventDefault(); repeatShot() }
+        }} onClick={event => {
       if ((event.target as Element).closest('button, a, input, select, textarea, summary')) return
       setSelectedShot(shot.id)
     }}>
@@ -444,7 +455,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
         {!item && shot.author_id === user && online && <div className="actions entry-detail-actions"><button className="quiet" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => { setSelectedShot(null); setForm(shot) }}><EditIcon /></button><button className="quiet delete-shot" aria-label="Bezug löschen" title="Löschen" onClick={() => { setSelectedShot(null); void deleteShot(shot) }}><TrashIcon /></button></div>}
         {item?.error && <button className="quiet" onClick={() => void discardPending(item)}>Lokalen Eintrag verwerfen</button>}
       </div></ShotDialog>}
-    </article></SwipeToDelete>
+    </article></SwipeActions>
   }
   return <div className="room-view">
     {!form && page !== 'home' && <h1 className="page-title">{({ history: 'Verlauf', beans: 'Bohnen', settings: 'Einstellungen' })[page]}</h1>}
@@ -461,8 +472,8 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
       {views.brew.error && <button onClick={views.brew.retry}>Erneut versuchen</button>}
       {roomError && !brewReady && <button onClick={() => void refreshNeeded()}>Raumdaten erneut laden</button>}
       <button onClick={() => setForm(undefined)}>Abbrechen</button>
-    </section> : <ShotForm key={form === true ? 'new' : form.id} data={{ ...data, shots: brewShots }} user={user}
-      refreshProfiles={refreshProfiles} refreshBeans={refreshBeans}
+    </section> : <ShotForm key={formToken} data={{ ...data, shots: brewShots }} user={user}
+      refreshProfiles={refreshProfiles} refreshBeans={refreshBeans} repeat={repeat}
       editing={form === true ? undefined : form} draftKey={`espresso-draft:${user}:${room}:${formToken}`} stage={stage} onStageChange={setStage} onSave={save} onClose={() => setForm(undefined)} /> : <>
     {guest && <p className="meta">Gastzugang · {canWrite ? 'Bezüge hinzufügen erlaubt' : 'Nur lesen'}</p>}
     {homeWaiting && <section className="panel">

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { shotSteps, type Shot } from './model'
 
 type Page = 'home' | 'history' | 'beans' | 'settings'
-type Route = { page: Page; form?: true | Shot; stage: number; origin?: number; formToken?: string }
+type Route = { page: Page; form?: true | Shot; repeat?: Shot; stage: number; origin?: number; formToken?: string }
 type Entry = { owner: string; scope: string; depth: number; route: Route }
 
 function stored<T>(key: string, fallback: T): T {
@@ -77,9 +77,9 @@ export function useRoomNavigation(owner: string) {
     if (page !== current.current.route.page || current.current.route.form) push({ page, stage: 0 })
   }
 
-  function setForm(form?: true | Shot) {
+  function setForm(form?: true | Shot, repeat?: Shot) {
     if (!form) { closeForm(); return }
-    push({ page: current.current.route.page, form, stage: 0, origin: current.current.depth, formToken: crypto.randomUUID() })
+    push({ page: current.current.route.page, form, repeat, stage: repeat ? shotSteps[shotSteps.length - 1] : 0, origin: current.current.depth, formToken: crypto.randomUUID() })
   }
 
   function setStage(stage: number) {

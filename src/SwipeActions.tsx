@@ -1,22 +1,28 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArchiveIcon, TrashIcon } from './Icons'
+import { TrashIcon } from './Icons'
 
-export function SwipeToDelete({ enabled, onDelete, children, onArchive, archived, label }: { enabled: boolean; onDelete: () => void; children: ReactNode; onArchive?: () => void; archived?: boolean; label?: string }) {
+export function SwipeActions({ onDelete, onRight, children, className = '', label }: {
+  onDelete?: () => void
+  onRight?: { label: string; icon: ReactNode; run: () => void }
+  children: ReactNode; className?: string; label?: string
+}) {
   const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean } | null>(null)
   const suppressClick = useRef(false)
   const [offset, setOffset] = useState(0)
-  return <div className={`swipe-entry${onArchive ? ' bean-swipe' : ''}`} data-enabled={enabled || undefined}
-    tabIndex={onArchive && enabled ? 0 : undefined} aria-label={label}
-    title={onArchive ? 'Links wischen: Löschen · Rechts wischen: ' + (archived ? 'Aktivieren' : 'Archivieren') + ' · Tastatur: Entf / Pfeil rechts' : undefined}
+  const enabled = Boolean(onDelete || onRight)
+  return <div className={className ? 'swipe-entry ' + className : 'swipe-entry'} data-enabled={enabled || undefined}
+    tabIndex={label && (onDelete || onRight) ? 0 : undefined} aria-label={label}
+    title={[onDelete && 'Links wischen: Löschen', onRight && ('Rechts wischen: ' + onRight.label)].filter(Boolean).join(' · ') || undefined}
     onKeyDown={event => {
-      if (!enabled || !onArchive || event.target !== event.currentTarget) return
-      if (event.key === 'Delete') { event.preventDefault(); onDelete() }
-      if (event.key === 'ArrowRight') { event.preventDefault(); onArchive() }
+      if (event.target !== event.currentTarget) return
+      if (event.key === 'Delete' && onDelete) { event.preventDefault(); onDelete() }
+      if (event.key === 'ArrowRight' && onRight) { event.preventDefault(); onRight.run() }
     }}
     onClickCapture={event => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false } }}
     onPointerDown={event => {
       suppressClick.current = false
-      if (!enabled || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button, a, input, select, textarea, summary')) return
+      if (!enabled || !event.isPrimary || event.button !== 0 || !event.currentTarget.contains(event.target as Node)
+        || (event.target as Element).closest('button, a, input, select, textarea, summary')) return
       gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false }
     }}
     onPointerMove={event => {
@@ -30,14 +36,16 @@ export function SwipeToDelete({ enabled, onDelete, children, onArchive, archived
         event.currentTarget.setPointerCapture(event.pointerId)
       }
       suppressClick.current = true
-      setOffset(Math.max(-140, Math.min(onArchive ? 140 : 0, dx)))
+      setOffset(Math.max(onDelete ? -140 : 0, Math.min(onRight ? 160 : 0, dx)))
     }}
     onPointerUp={event => {
       const start = gesture.current
       if (!start || start.id !== event.pointerId) return
       gesture.current = null; setOffset(0)
-      if (enabled && start.horizontal && event.clientX - start.x <= -90) onDelete()
-      if (enabled && start.horizontal && event.clientX - start.x >= 90) onArchive?.()
+      const dx = event.clientX - start.x
+      if (!start.horizontal || Math.abs(dx) <= Math.abs(event.clientY - start.y)) return
+      if (dx <= -90) onDelete?.()
+      if (dx >= 90) onRight?.run()
     }}
     onPointerCancel={() => { gesture.current = null; setOffset(0) }}
     onLostPointerCapture={event => {
@@ -45,8 +53,8 @@ export function SwipeToDelete({ enabled, onDelete, children, onArchive, archived
       // when capture is transferred to this wrapper for horizontal dragging.
       if (event.target === event.currentTarget) { gesture.current = null; setOffset(0) }
     }}>
-    {enabled && <div className="swipe-delete-hint" style={{ visibility: offset < 0 ? 'visible' : 'hidden' }} aria-hidden="true"><TrashIcon /></div>}
-    {enabled && onArchive && <div className="swipe-archive-hint" style={{ visibility: offset > 0 ? 'visible' : 'hidden' }} aria-hidden="true"><ArchiveIcon restore={archived} />{archived ? 'Aktivieren' : 'Archivieren'}</div>}
+    {onDelete && <div className="swipe-delete-hint" style={{ visibility: offset < 0 ? 'visible' : 'hidden' }} aria-hidden="true"><TrashIcon /></div>}
+    {onRight && <div className="swipe-right-hint" style={{ visibility: offset > 0 ? 'visible' : 'hidden' }} aria-hidden="true">{onRight.icon}{onRight.label}</div>}
     <div className="swipe-entry-content" style={{ transform: `translateX(${offset}px)` }}>{children}</div>
   </div>
 }

@@ -408,7 +408,77 @@ try {
   await mobile.grantPermissions(['clipboard-read', 'clipboard-write'])
   const first = await mobile.newPage()
   const second = await desktop.newPage()
-  if (process.env.PHOTO_ONLY) {
+  if (process.env.REPEAT_ONLY) {
+    const source = {
+      id: crypto.randomUUID(), room_id: room.id, author_id: accounts['sam@example.test'].id,
+      author_name: 'Sam', brewed_at: '2026-01-02T10:00:00Z', version: 1, import_key: 'a'.repeat(64),
+      bean_id: beans[0].id, grinder_id: grinder.id, basket_id: basket.id,
+      grind: 3.2, dose: 18.5, output: 37.2, duration: 28.7, temperature: 92.5,
+      profile: 'Archiviertes Rezept', flow_based: true, max_pressure: 8.5,
+      note: 'Süß und rund', grind_advice: 'exact', grind_target: 3.4, rating: 4,
+    }
+    shots.push(source)
+    await login(first, 'alex@example.test')
+    await first.bringToFront()
+    const card = first.locator('.swipe-entry[data-enabled] > .swipe-entry-content > .history-entry').first()
+    await card.waitFor()
+    assert.equal(await first.locator('.swipe-delete-hint').count(), 0)
+    const touch = await mobile.newCDPSession(first)
+    async function swipeShot(dx, dy = 0, end = 'touchEnd') {
+      const copy = card.locator('.entry-copy')
+      await copy.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      await settleHeader(first)
+      const box = await copy.boundingBox()
+      const x = box.x + 12, y = box.y + box.height / 2
+      const target = await first.evaluate(({ x, y }) => {
+        const element = document.elementFromPoint(x, y)
+        return element?.closest('.history-entry') ? 'card' : element?.outerHTML.slice(0, 100)
+      }, { x, y })
+      assert.equal(target, 'card', JSON.stringify({ x, y, box }))
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (let step = 1; step <= 8; step++)
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step / 8, y: y + dy * step / 8 }] })
+      await touch.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] })
+    }
+    await swipeShot(45)
+    await swipeShot(30, 95)
+    await swipeShot(115, 0, 'touchCancel')
+    assert.equal(await first.locator('.shot-form, .shot-dialog').count(), 0)
+    await swipeShot(115)
+    const result = first.getByRole('heading', { name: 'Ergebnis – 5/5' })
+    await result.waitFor({ timeout: 5000 }).catch(async error => {
+      throw new Error(await first.locator('.room-content').innerText(), { cause: error })
+    })
+    assert.equal(shots.length, 1, 'Repeating opens a draft without saving')
+    assert.equal(await first.getByRole('slider', { name: 'Output', exact: true }).getAttribute('aria-valuenow'), '37.2')
+    assert.equal(await first.getByRole('slider', { name: 'Laufzeit', exact: true }).getAttribute('aria-valuenow'), '28.7')
+    assert.equal(await first.getByRole('textbox', { name: 'Notiz', exact: true }).inputValue(), source.note)
+    assert.equal(await first.getByRole('button', { name: '4 Sterne', exact: true }).getAttribute('aria-pressed'), 'true')
+    await first.reload()
+    await result.waitFor()
+    await first.getByRole('button', { name: 'Zurück', exact: true }).click()
+    assert.equal(await first.getByRole('button', { name: source.profile, exact: false }).getAttribute('aria-pressed'), 'true')
+    await first.getByRole('button', { name: 'Weiter →', exact: true }).click()
+    await first.getByRole('button', { name: 'Bezug speichern', exact: true }).click()
+    await first.locator('.history-entry').filter({ hasText: 'Alex' }).waitFor()
+    assert.equal(shots.length, 2)
+    const { id, author_id, author_name, brewed_at, import_key, version, ...fields } = source
+    const saved = shots.find(shot => shot.id !== id)
+    assert.equal(saved.author_id, accounts['alex@example.test'].id)
+    assert.equal(saved.import_key, null)
+    assert.ok(Date.parse(saved.brewed_at) > Date.parse(brewed_at))
+    for (const [field, value] of Object.entries(fields)) assert.deepEqual(saved[field], value, field)
+    assert.equal(source.version, version)
+
+    await login(second, 'alex@example.test')
+    await second.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verlauf', exact: true }).click()
+    await second.locator('.history-entry').first().press('ArrowRight')
+    await second.getByRole('heading', { name: 'Ergebnis – 5/5' }).waitFor()
+    await second.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click()
+    await second.getByRole('heading', { name: 'Verlauf', exact: true }).waitFor()
+    assert.equal(shots.length, 2)
+    console.log('Right swipe and keyboard repeat, reload, previous steps, saved shot identity and copied fields passed.')
+  } else if (process.env.PHOTO_ONLY) {
     await login(first, 'alex@example.test')
     await first.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Bohnen', exact: true }).click()
     await first.getByRole('button', { name: '＋ Bohne', exact: true }).click()
@@ -1325,7 +1395,7 @@ try {
   assert.equal(await entries.count(), entryCount - 1, 'Deletion persists after reload')
   await second.reload(); await openPersonalSettings(second)
   await second.locator('.history-entry').first().waitFor()
-  assert.equal(await second.locator('.swipe-entry[data-enabled]').count(), 0, 'Other authors cannot be swiped away')
+  assert.equal(await second.locator('.swipe-delete-hint').count(), 0, 'Other authors cannot be swiped away')
   console.log('Early dark theme, persistent dial revolutions, swipe cancellation, undo, deletion failure and persistence passed.')
   for (const [width, height] of [[768, 1024], [1024, 768], [1440, 900]]) {
     await first.setViewportSize({ width, height })
