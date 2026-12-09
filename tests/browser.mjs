@@ -452,8 +452,8 @@ try {
     assert.equal(shots.length, 1, 'Repeating opens a draft without saving')
     assert.equal(await first.getByRole('slider', { name: 'Output', exact: true }).getAttribute('aria-valuenow'), '37.2')
     assert.equal(await first.getByRole('slider', { name: 'Laufzeit', exact: true }).getAttribute('aria-valuenow'), '28.7')
-    assert.equal(await first.getByRole('textbox', { name: 'Notiz', exact: true }).inputValue(), source.note)
-    assert.equal(await first.getByRole('button', { name: '4 Sterne', exact: true }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await first.getByRole('textbox', { name: 'Notiz', exact: true }).inputValue(), '')
+    assert.equal(await first.getByRole('group', { name: 'Kaffee bewerten' }).locator('button[aria-pressed="true"]').count(), 0)
     await first.reload()
     await result.waitFor()
     await first.getByRole('button', { name: 'Zurück', exact: true }).click()
@@ -462,13 +462,17 @@ try {
     await first.getByRole('button', { name: 'Bezug speichern', exact: true }).click()
     await first.locator('.history-entry').filter({ hasText: 'Alex' }).waitFor()
     assert.equal(shots.length, 2)
-    const { id, author_id, author_name, brewed_at, import_key, version, ...fields } = source
+    const { id, author_id, author_name, brewed_at, import_key, version, note, rating, ...fields } = source
     const saved = shots.find(shot => shot.id !== id)
     assert.equal(saved.author_id, accounts['alex@example.test'].id)
     assert.equal(saved.import_key, null)
+    assert.equal(saved.note, null)
+    assert.equal(saved.rating, null)
     assert.ok(Date.parse(saved.brewed_at) > Date.parse(brewed_at))
     for (const [field, value] of Object.entries(fields)) assert.deepEqual(saved[field], value, field)
     assert.equal(source.version, version)
+    assert.equal(source.note, note)
+    assert.equal(source.rating, rating)
 
     await login(second, 'alex@example.test')
     await second.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verlauf', exact: true }).click()
@@ -477,7 +481,7 @@ try {
     await second.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click()
     await second.getByRole('heading', { name: 'Verlauf', exact: true }).waitFor()
     assert.equal(shots.length, 2)
-    console.log('Right swipe and keyboard repeat, reload, previous steps, saved shot identity and copied fields passed.')
+    console.log('Right swipe and keyboard repeat preserve recipe fields, reset feedback, and create a new shot.')
   } else if (process.env.PHOTO_ONLY) {
     await login(first, 'alex@example.test')
     await first.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Bohnen', exact: true }).click()

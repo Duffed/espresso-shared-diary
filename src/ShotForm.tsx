@@ -64,13 +64,13 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
   const canSaveProfile = navigator.onLine
   const initialProfile = copied ? copied.profile : data.profiles.some(p => p.name === initial?.profile && !p.archived) ? initial?.profile : ''
   const [profile, setProfile] = useState(draft.profile ?? initialProfile ?? '')
-  const [note, setNote] = useState(draft.note ?? copied?.note ?? '')
+  const [note, setNote] = useState(draft.note ?? editing?.note ?? '')
   const [flowBased, setFlowBased] = useState(draft.flowBased ?? (copied ? copied.flow_based ?? false : data.profiles.find(p => p.name === initialProfile)?.flow_based ?? false))
   const [newFlowBased, setNewFlowBased] = useState(draft.newFlowBased ?? false)
   const [maxPressure, setMaxPressure] = useState(draft.maxPressure ?? (copied?.max_pressure != null ? String(copied.max_pressure) : ''))
   const [advice, setAdvice] = useState<NonNullable<ShotFields['grind_advice']> | ''>(draft.advice ?? copied?.grind_advice ?? '')
   const [target, setTarget] = useState(draft.target ?? (copied?.grind_target != null ? String(copied.grind_target) : ''))
-  const [rating, setRating] = useState(draft.rating === undefined ? repeat?.rating ?? null : draft.rating)
+  const [rating, setRating] = useState<number | null>(draft.rating ?? null)
   function selectProfile(name: string) {
     setProfile(name)
     const flow = copied && name === copied.profile ? copied.flow_based ?? false : data.profiles.find(p => p.name === name)?.flow_based ?? false
