@@ -9,7 +9,7 @@ export type Grinder = Equipment & {
 }
 export type Basket = Equipment & { name: string; capacity: number | null }
 export type Profile = { id: string; name: string; archived: boolean; flow_based?: boolean; sort_order?: number; ever_used?: boolean }
-export type Bean = { id: string; room_id: string; name: string; roaster: string; archived: boolean; photo_path?: string | null; photo?: Blob }
+export type Bean = { id: string; room_id: string; name: string; roaster: string; archived: boolean; recipe_note?: string | null; photo_path?: string | null; photo?: Blob }
 export type BeanPackage = { id: string; room_id: string; bean_id: string; quantity: number; carried_in: number; transferred_out: number; closed_remaining?: number | null; opened_at: string; closed_at: string | null; close_reason: 'finished' | 'carried' | 'discarded' | null }
 export type PackageAdjustment = { id: string; room_id: string; bean_id: string; package_id: string; amount: number; reason: string; created_at: string }
 export type ShotFields = {

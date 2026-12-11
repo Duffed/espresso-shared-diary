@@ -52,6 +52,7 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
   const suppressSwipeClick = useRef<{ id: number; until: number } | null>(null)
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }); titleRef.current?.closest('.shot-form')?.scrollTo({ top: 0 }); window.scrollTo({ top: 0 }) }, [stage])
   const [beanId, setBeanId] = useState(draft.beanId ?? (repeat ? repeat.bean_id : initialBean) ?? '')
+  const beanRecipeNote = stage === 0 ? data.beans?.find(bean => bean.id === beanId)?.recipe_note?.trim() : undefined
   const [grinderId, setGrinderId] = useState(draft.grinderId ?? (repeat ? repeat.grinder_id : initialGrinder?.id) ?? '')
   const [basketId, setBasketId] = useState(draft.basketId ?? (repeat ? repeat.basket_id : initialBasket?.id) ?? '')
   const [grind, setGrind] = useState(() => {
@@ -288,7 +289,14 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
         <div className="recipe-summary">{data.beans?.find(b => b.id === beanId)?.name || 'Ohne Bohne'} · {resultSummary[0]} → {resultSummary[1]} · {resultSummary[2]}</div>
       </>}
       </fieldset><Notice>{error}</Notice>
-      <div className="wizard-actions"><button type="button" disabled={busy} onClick={() => stage ? setStage(steps[stepIndex - 1]) : cancel()}>{stage ? 'Zurück' : 'Abbrechen'}</button><button className="primary" disabled={busy}>{busy ? 'Wird gespeichert …' : stage === 4 ? 'Bezug speichern' : 'Weiter →'}</button></div>
+      <div className="wizard-actions">
+        {beanRecipeNote && <div className="bean-recipe-note">
+          <strong>Rezeptempfehlung</strong>
+          <p tabIndex={0}>{beanRecipeNote}</p>
+        </div>}
+        <button type="button" disabled={busy} onClick={() => stage ? setStage(steps[stepIndex - 1]) : cancel()}>{stage ? 'Zurück' : 'Abbrechen'}</button>
+        <button className="primary" disabled={busy}>{busy ? 'Wird gespeichert …' : stage === 4 ? 'Bezug speichern' : 'Weiter →'}</button>
+      </div>
     </form>
   </section>
 }

@@ -2,7 +2,7 @@ import { SwipeActions } from './SwipeActions'
 import { PackageAmount, PackageForm, PackageStock, localTime } from './PackageControls'
 import { Consumption } from './ConsumptionStats'
 import { ArchiveIcon, EditIcon, BeanIcon, GridIcon, ListIcon } from './Icons'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api } from './data'
 import { decimal, DiaryError, type Bean, type BeanPackage, type BeanData } from './model'
 import { errorText, Notice, Photo } from './ui'
@@ -21,6 +21,7 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
 }) {
   const [beanKey] = useState(() => crypto.randomUUID())
   const [packageKey] = useState(() => crypto.randomUUID())
+  const recipeLabelId = useId()
   const [trackPackage, setTrackPackage] = useState(false)
   const [quantity, setQuantity] = useState('250')
   const [opened, setOpened] = useState(localTime)
@@ -39,9 +40,11 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
     let uploaded: string | undefined
     let saved = false
     try {
-      const values: { name: string; roaster: string; photo_path?: string | null } = {
+      const recipeNote = String(fields.get('recipe_note') ?? '').trim() || null
+      const values: Pick<Bean, 'name' | 'roaster' | 'photo_path' | 'recipe_note'> = {
         name: String(fields.get('name')).trim(), roaster: String(fields.get('roaster')).trim(),
       }
+      if (recipeNote !== (bean?.recipe_note ?? null)) values.recipe_note = recipeNote
       const grams = decimal(quantity)
       if (trackPackage && (grams == null || grams <= 0 || grams > 100000)) throw new DiaryError('Prüfe die Packungsmenge.')
       if (!values.name) throw new DiaryError('Bitte gib einen Namen für die Kaffeesorte ein.')
@@ -52,7 +55,11 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
         uploaded = path; values.photo_path = path
       } else if (removed) values.photo_path = null
       const result = bean ? await api.from('beans').update(values).eq('id', id).select().single()
-        : trackPackage ? await api.rpc('create_bean_with_package', { bean_key: id, target_room: room, bean_name: values.name, bean_roaster: values.roaster, bean_photo: values.photo_path ?? null, package_key: packageKey, grams, opened: new Date(opened).toISOString() }).single()
+        : trackPackage ? await api.rpc('create_bean_with_package', {
+          bean_key: id, target_room: room, bean_name: values.name, bean_roaster: values.roaster,
+          bean_photo: values.photo_path ?? null, package_key: packageKey, grams, opened: new Date(opened).toISOString(),
+          ...(recipeNote ? { bean_recipe_note: recipeNote } : {}),
+        }).single()
         : await api.from('beans').insert({ ...values, id, room_id: room }).select().single()
       if (result.error) throw result.error
       saved = true
@@ -71,6 +78,8 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
         onPhoto={choosePhoto} onRemove={() => { setFile(undefined); setRemoved(true) }} />
       <label>Kaffeesorte<input name="name" required maxLength={100} defaultValue={bean?.name ?? ''} /></label>
       <label>Rösterei · optional<input name="roaster" maxLength={100} defaultValue={bean?.roaster ?? ''} /></label>
+      <label><span id={recipeLabelId}>Rezeptempfehlung · optional</span><textarea name="recipe_note" aria-labelledby={recipeLabelId} maxLength={2000} rows={3}
+        defaultValue={bean?.recipe_note ?? ''} placeholder="Z. B. 18 g ein, 40 g aus, ca. 28 s" /></label>
       {!bean && packagesEnabled && <><label className="check"><input type="checkbox" checked={trackPackage} onChange={e => setTrackPackage(e.target.checked)} />Erste Packung erfassen</label>{trackPackage && <><PackageAmount value={quantity} onChange={setQuantity} /><label>Geöffnet am<input type="datetime-local" step="1" required value={opened} onChange={e => setOpened(e.target.value)} /></label></>}</>}
       <Notice>{error}</Notice>
       <div className="actions"><button className="primary">{busy ? 'Wird gespeichert …' : 'Bohne speichern'}</button><button type="button" onClick={onClose}>Abbrechen</button></div>

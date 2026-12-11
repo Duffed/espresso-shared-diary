@@ -191,7 +191,7 @@ const server = createServer(async (request, response) => {
       if (path.endsWith('/package_adjustments')) return reply(response, adjustments)
       if (path.endsWith('/rpc/create_bean_with_package')) {
         const f = await body(request)
-        const bean = { id: f.bean_key, room_id: f.target_room, name: f.bean_name, roaster: f.bean_roaster, photo_path: f.bean_photo, archived: false }
+        const bean = { id: f.bean_key, room_id: f.target_room, name: f.bean_name, roaster: f.bean_roaster, photo_path: f.bean_photo, recipe_note: f.bean_recipe_note ?? null, archived: false }
         beans.push(bean)
         packages.push({ id: f.package_key, room_id: f.target_room, bean_id: bean.id, quantity: f.grams, carried_in: 0, transferred_out: 0, opened_at: f.opened, closed_at: null, close_reason: null })
         return reply(response, single ? bean : [bean])
@@ -761,6 +761,45 @@ try {
   await navigationPage.waitForFunction(() => document.querySelector('.top').getAttribute('data-scroll-hidden') === 'false')
   await navigationContext.close()
   console.log('Merged navigation: both designs retained, mobile widths/blur and smooth root-scroll header passed.')
+  const recipeContext = await browser.newContext(devices['iPhone 13'])
+  const recipePage = await recipeContext.newPage()
+  const originalBeanCount = beans.length
+  const originalPackCount = packages.length
+  await login(recipePage, 'alex@example.test')
+  await recipePage.getByRole('button', { name: 'Bohnen', exact: true }).click()
+  await recipePage.getByRole('button', { name: '＋ Bohne', exact: true }).click()
+  await recipePage.getByLabel('Kaffeesorte', { exact: true }).fill('Rezeptbohne')
+  const beanRecipe = recipePage.getByLabel('Rezeptempfehlung · optional', { exact: true })
+  await beanRecipe.fill('18 g ein\n40 g aus')
+  await recipePage.getByLabel('Erste Packung erfassen', { exact: true }).check()
+  await recipePage.getByRole('button', { name: 'Bohne speichern', exact: true }).click()
+  const recipeBean = recipePage.locator('.bean-card').filter({ hasText: 'Rezeptbohne' })
+  await recipeBean.getByText('Noch ca. 250 g', { exact: true }).waitFor()
+  await recipeBean.getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  assert.equal(await beanRecipe.inputValue(), '18 g ein\n40 g aus')
+  const updatedRecipe = '18 g ein\n42 g aus in 28 s'
+  await beanRecipe.fill(updatedRecipe)
+  await recipePage.getByRole('button', { name: 'Bohne speichern', exact: true }).click()
+  await beanRecipe.waitFor({ state: 'hidden' })
+  await recipePage.locator('.quick-brew').click()
+  await recipePage.locator('.shot-form').waitFor()
+  const preview = recipePage.locator('.wizard-actions > .bean-recipe-note > p')
+  await preview.waitFor({ state: 'hidden' })
+  await recipePage.getByRole('button', { name: /Rezeptbohne/ }).click()
+  await preview.waitFor()
+  assert.equal(await preview.textContent(), updatedRecipe)
+  for (const width of [390, 1280]) {
+    await recipePage.setViewportSize({ width, height: 844 })
+    const previewBox = await preview.boundingBox()
+    const nextBox = await recipePage.locator('.wizard-actions .primary').boundingBox()
+    assert.ok(previewBox.y + previewBox.height <= nextBox.y, 'Recipe is above the wizard buttons')
+  }
+  await recipePage.locator('.bean-picture-card').filter({ hasText: beans[0].name }).first().click()
+  await preview.waitFor({ state: 'hidden' })
+  await recipeContext.close()
+  beans.splice(originalBeanCount)
+  packages.splice(originalPackCount)
+  console.log('Bean recipe note saves, can be edited and follows the selected bean above the wizard buttons.')
   // Existing navigation scenarios exercise the opt-in fast flow.
   await first.evaluate(user => localStorage.setItem('espresso-diary-quick-navigation:' + user, 'true'), accounts['alex@example.test'].id)
   await second.evaluate(user => localStorage.setItem('espresso-diary-quick-navigation:' + user, 'true'), accounts['sam@example.test'].id)

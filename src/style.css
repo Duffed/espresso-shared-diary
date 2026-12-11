@@ -172,6 +172,22 @@ input, select, textarea { border-radius: 14px; min-height: 48px; }
 .wizard-fields { border: 0; padding: 0; display: grid; gap: 1rem; margin: 0; }
 .wizard-actions { position: sticky; bottom: 0; z-index: 3; background: var(--paper); padding: .9rem 0 calc(.4rem + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 1fr 2fr; gap: .7rem; }
 .wizard-actions button { min-height: 54px; }
+.bean-recipe-note {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: .6rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: .85rem;
+}
+.bean-recipe-note strong { color: var(--muted); font-size: .75rem; }
+.bean-recipe-note p {
+  margin: .25rem 0 0;
+  max-height: min(22dvh, 9rem);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .dial-control { display: grid; justify-items: center; gap: .8rem; min-width: 0; padding: 1rem 0; }
 .dial { position: relative; width: min(230px, 65vw); aspect-ratio: 1; display: grid; place-items: center; touch-action: pan-y; user-select: none; cursor: ew-resize; }
 .dial-ring { position: absolute; inset: 0; width: 100%; height: 100%; display: block; color: var(--muted); opacity: .75; pointer-events: none; }

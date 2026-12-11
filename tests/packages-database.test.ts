@@ -40,6 +40,7 @@ test('package inventory is isolated, atomic and retains historical shot ownershi
  await db.exec(await readFile(new URL('../supabase/migrations/202611140003_package_history.sql', import.meta.url), 'utf8'))
  await db.exec(await readFile(new URL('../supabase/migrations/202611140004_edit_history_delete_packages.sql', import.meta.url), 'utf8'))
  await db.exec(await readFile(new URL('../supabase/migrations/202611140005_delete_unused_beans.sql', import.meta.url), 'utf8'))
+ await db.exec(await readFile(new URL('../supabase/migrations/202612110001_bean_recipe_notes.sql', import.meta.url), 'utf8'))
  const login = async (user: string) => db.exec(`set role authenticated; set request.jwt.claim.sub = '${user}';`)
  const id = () => crypto.randomUUID()
  await login(admin)
@@ -96,6 +97,20 @@ test('package inventory is isolated, atomic and retains historical shot ownershi
  await db.query("select create_bean_with_package($1,$2,'Neu','Röster',null,$3,250,'2026-01-01')",[newBean,room,newPack])
  await db.query("select create_bean_with_package($1,$2,'Neu','Röster',null,$3,250,'2026-01-01')",[newBean,room,newPack])
  await assert.rejects(db.query("select create_bean_with_package($1,$2,'Ungültig','',null,$3,-1,'2026-01-01')",[id(),room,id()]),/Packungsmenge/)
+ const notedBean = id(), newPackWithNote = id()
+ const recipe = '18 g ein\n40 g aus'
+ const createWithNote = (note: string) => db.query<{ recipe_note: string }>(
+   "select recipe_note from create_bean_with_package($1,$2,'Mit Rezept','',null,$3,250,'2026-01-01',$4)",
+   [notedBean, room, newPackWithNote, note],
+ )
+ assert.equal((await createWithNote(recipe)).rows[0].recipe_note, recipe)
+ assert.equal((await createWithNote('Anderes Rezept')).rows[0].recipe_note, recipe, 'Retry leaves the original note intact')
+ await assert.rejects(db.query('update beans set recipe_note=$1 where id=$2', ['x'.repeat(2001), notedBean]), /bean_recipe_note_length/)
+ await login(stranger)
+ assert.equal((await db.query("update beans set recipe_note='Fremd' where id=$1 returning id", [notedBean])).rows.length, 0)
+ await assert.rejects(createWithNote(recipe), /Nur Raummitglieder/)
+ await login(guest)
+ assert.equal((await db.query('update beans set recipe_note=null where id=$1 returning recipe_note', [notedBean])).rows[0].recipe_note, null)
  await assert.rejects(db.query('delete from beans where id=$1', [bean]), /foreign key/i)
  assert.equal((await db.query("select * from beans where name='Ungültig'")).rows.length,0, 'Bean and first pack are atomic')
  const stale = id()
