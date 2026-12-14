@@ -68,7 +68,7 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
   const [note, setNote] = useState(draft.note ?? editing?.note ?? '')
   const [flowBased, setFlowBased] = useState(draft.flowBased ?? (copied ? copied.flow_based ?? false : data.profiles.find(p => p.name === initialProfile)?.flow_based ?? false))
   const [newFlowBased, setNewFlowBased] = useState(draft.newFlowBased ?? false)
-  const [maxPressure, setMaxPressure] = useState(draft.maxPressure ?? (copied?.max_pressure != null ? String(copied.max_pressure) : ''))
+  const [pressureText, setPressureText] = useState(draft.maxPressure ?? copied?.pressure_text ?? (copied?.max_pressure != null ? formatNumber(copied.max_pressure) + ' bar' : ''))
   const [advice, setAdvice] = useState<NonNullable<ShotFields['grind_advice']> | ''>(draft.advice ?? copied?.grind_advice ?? '')
   const [target, setTarget] = useState(draft.target ?? (copied?.grind_target != null ? String(copied.grind_target) : ''))
   const [rating, setRating] = useState<number | null>(draft.rating ?? null)
@@ -76,7 +76,7 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
     setProfile(name)
     const flow = copied && name === copied.profile ? copied.flow_based ?? false : data.profiles.find(p => p.name === name)?.flow_based ?? false
     setFlowBased(flow)
-    if (!flow) setMaxPressure('')
+    if (!flow) setPressureText('')
   }
   const defaultDose = (id: string) => basketDose(data.shots, id, data.baskets.find(b => b.id === id)?.capacity)
   const [values, setValues] = useState<Measurements>(() => {
@@ -100,8 +100,8 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
   const [warning, setWarning] = useState(draft.warning ?? '')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ beanId, grinderId, basketId, grind, profile, values, brewedAt, importKey, warning, addingProfile, newProfile, note, flowBased, maxPressure, advice, target, newFlowBased, rating })) } catch { /* Optional storage. */ }
-  }, [draftKey, beanId, grinderId, basketId, grind, profile, values, brewedAt, importKey, warning, addingProfile, newProfile, note, flowBased, maxPressure, advice, target, newFlowBased, rating])
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ beanId, grinderId, basketId, grind, profile, values, brewedAt, importKey, warning, addingProfile, newProfile, note, flowBased, maxPressure: pressureText, advice, target, newFlowBased, rating })) } catch { /* Optional storage. */ }
+  }, [draftKey, beanId, grinderId, basketId, grind, profile, values, brewedAt, importKey, warning, addingProfile, newProfile, note, flowBased, pressureText, advice, target, newFlowBased, rating])
   const grinder = data.grinders.find(g => g.id === grinderId)
   const selectableGrinders = data.grinders.filter(g => !g.archived || g.id === grinderId)
   const recent = [...new Set(data.shots.filter(s => s.author_id === user).map(s => s.bean_id).filter(Boolean))].map(id => data.beans?.find(b => b.id === id)).filter(b => b && !b.archived).slice(0, 3)
@@ -119,7 +119,7 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
       const result = await api.rpc('create_room_profile', { target_room: data.room.id, profile_name: name, is_flow_based: newFlowBased }).single<{ name: string; flow_based: boolean }>()
       if (result.error) throw result.error
       await refreshProfiles()
-      setProfile(result.data.name); setFlowBased(result.data.flow_based); setMaxPressure(''); setAddingProfile(false); setNewProfile(''); setNewFlowBased(false)
+      setProfile(result.data.name); setFlowBased(result.data.flow_based); setPressureText(''); setAddingProfile(false); setNewProfile(''); setNewFlowBased(false)
     } catch (reason) { setError(errorText(reason, 'Das Profil konnte nicht gespeichert werden.')) }
     finally { setBusy(false) }
   }
@@ -142,8 +142,6 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
         || (values.output != null && (values.output <= 0 || values.output >= 10000))
         || (values.duration != null && (values.duration <= 0 || values.duration >= 86400))
         || (values.temperature != null && (values.temperature <= 0 || values.temperature > 150))) throw new DiaryError('Bitte prüfe die Mengen, Zeit und Temperatur.')
-      const pressure = flowBased && maxPressure.trim() ? decimal(maxPressure) : null
-      if (flowBased && maxPressure.trim() && (pressure === null || pressure < 0 || pressure > 30)) throw new DiaryError('Der Maximaldruck muss zwischen 0 und 30 bar liegen.')
       const grindTarget = advice === 'exact' ? decimal(target) : null
       const copiedGrinder = repeat && grinderId === repeat.grinder_id
       if (advice && (!beanId || !grinderId || (!grinder && !copiedGrinder))) throw new DiaryError('Wähle für die Empfehlung Bohne und Mühle.')
@@ -153,7 +151,8 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
         ...values, brewed_at: brewedAt, profile: profile || null, note: note.trim() || null,
         ...(repeat ? { rating } : {}), ...(repeat || beanId || editing?.bean_id ? { bean_id: beanId || null } : {}),
         grinder_id: grinderId || null, basket_id: basketId || null, grind: grinder || copiedGrinder ? grind : null,
-        flow_based: flowBased, max_pressure: pressure, grind_advice: advice || null, grind_target: grindTarget,
+        flow_based: flowBased, max_pressure: null, pressure_text: flowBased ? pressureText.trim() || null : null,
+        grind_advice: advice || null, grind_target: grindTarget,
       }, importKey)
       clearDraft()
     } catch (reason) { setError(errorText(reason)) } finally { setBusy(false) }
@@ -265,7 +264,7 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
         </div>}</>}
       {stage === 4 && <><div className="result-rollers">{measure('output', 'Output', 'g', 100)}{measure('duration', 'Laufzeit', 's', 120)}</div><p className="ratio">Brühverhältnis <strong>{ratio}</strong></p>
         <div className="shot-feedback">
-          {flowBased && <label>Maximaldruck (bar)<input inputMode="decimal" value={maxPressure} onChange={e => setMaxPressure(e.target.value)} placeholder="Optional · 0–30 bar" /></label>}
+          {flowBased && <label>Druck<input value={pressureText} onChange={e => setPressureText(e.target.value)} placeholder="Optional · z. B. 9-6 bar" /></label>}
           {beanId && grinder && <fieldset className="advice-choice"><legend>Nächster Mahlgrad</legend>
             <div className="advice-options">{([['', 'Keine Empfehlung'], ['coarser', 'Gröber'], ['finer', 'Feiner'], ['exact', 'Konkreter Wert']] as const).map(([kind, text]) =>
               <label key={kind} className={advice === kind ? 'selected' : undefined}>

@@ -45,6 +45,7 @@ test('shared profiles, feedback constraints, migration and promotion permissions
  await db.query("insert into shots (id, room_id, brewed_at, profile) values (gen_random_uuid(), $1, now(), 'Archiv')", [room])
  await db.exec('reset role')
  await db.exec(await readFile(new URL('../supabase/migrations/202611130001_shared_profiles_shot_feedback.sql', import.meta.url), 'utf8'))
+ await db.exec(await readFile(new URL('../supabase/migrations/202612140001_shot_pressure_text.sql', import.meta.url), 'utf8'))
  await login(guest)
  await db.query("select accept_invite($1, 'Sam')", [invite])
  const free = (await db.query<{ ever_used: boolean }>("select ever_used from profiles where name = 'Alt Freitext'")).rows[0]
@@ -72,6 +73,12 @@ test('shared profiles, feedback constraints, migration and promotion permissions
  const unused = (await db.query<{id: string}>("select id from create_room_profile($1, 'Unbenutzt', false)", [room])).rows[0].id
  await db.query('select delete_unused_profile($1)', [unused])
  await assert.rejects(db.query('update shots set max_pressure = 31 where id = $1', [shot]), /check constraint/)
+ const pressure = '9-6 bar, zum Ende abfallend'
+ const withPressure = await db.query<{ pressure_text: string }>(
+   'update shots set max_pressure = null, pressure_text = $2 where id = $1 returning pressure_text', [shot, pressure],
+ )
+ assert.equal(withPressure.rows[0].pressure_text, pressure)
+ await assert.rejects(db.query('update shots set flow_based = false where id = $1', [shot]), /shot_pressure_text_flow/)
  await assert.rejects(db.query("update shots set note = repeat('x', 2001) where id = $1", [shot]), /check constraint/)
  await assert.rejects(db.query('update shots set grind_target = 3.25 where id = $1', [shot]), /Skala/)
  await assert.rejects(db.query("update shots set grind_advice = 'coarser' where id = $1", [shot]), /check constraint/)

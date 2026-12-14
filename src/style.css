@@ -982,6 +982,7 @@ html:has(.top) { overscroll-behavior: none; }
 .shot-dialog-photo > .photo, .shot-dialog-photo > .bean-symbol { width: 100%; height: 100%; border-radius: inherit; }
 .shot-dialog-photo img { object-fit: contain; }
 .shot-dialog-values dt, .shot-dialog-line { display: flex; align-items: center; gap: .4rem; }
+.shot-dialog-line > span { min-width: 0; overflow-wrap: anywhere; }
 .shot-dialog-values dt svg, .shot-dialog-line svg { width: 17px; height: 17px; flex: none; color: var(--accent); }
 @keyframes shot-dialog-in { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes shot-dialog-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(8px) scale(.97); } }

@@ -399,6 +399,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
     const grinder = data.grinders.find(entry => entry.id === shot.grinder_id)
     const basket = data.baskets.find(entry => entry.id === shot.basket_id)
     const bean = data.beans?.find(bean => bean.id === shot.bean_id)
+    const pressure = shot.pressure_text || (shot.max_pressure == null ? '' : formatNumber(shot.max_pressure) + ' bar')
     const repeatShot = canWrite ? () => setForm(true, shot) : undefined
     return <SwipeActions key={shot.id}
       onDelete={!item && shot.author_id === user && online ? () => void deleteShot(shot) : undefined}
@@ -418,7 +419,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
         <div className="entry-heading"><div className="entry-title"><h3>{bean?.name || shot.profile || 'Espresso'}</h3><span className="entry-author"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="8" r="3" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></svg>{shot.author_name}</span></div><span className="entry-date" title={timestamp.format(new Date(shot.brewed_at))}><CalendarIcon /><time dateTime={shot.brewed_at}>{shortTimestamp.format(new Date(shot.brewed_at))}</time></span></div>
         <div className="entry-photo">{bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol" aria-hidden="true"><Cup /></span>}</div>
         <div className="entry-copy">
-          <p className="meta entry-byline entry-settings"><span title="Mahlgrad" aria-label={`Mahlgrad: ${shot.grind == null ? 'nicht angegeben' : formatNumber(shot.grind)}`}><GrindIcon />{shot.grind == null ? '–' : formatNumber(shot.grind)}</span><span title="Profil"><ProfileIcon />{shot.profile || 'Ohne Profil'}</span>{shot.max_pressure != null && <span title="Maximaldruck" aria-label={`Maximaldruck: ${formatNumber(shot.max_pressure)} bar`}><PressureIcon />{formatNumber(shot.max_pressure)} bar</span>}</p>
+          <p className="meta entry-byline entry-settings"><span title="Mahlgrad" aria-label={`Mahlgrad: ${shot.grind == null ? 'nicht angegeben' : formatNumber(shot.grind)}`}><GrindIcon />{shot.grind == null ? '–' : formatNumber(shot.grind)}</span><span title="Profil"><ProfileIcon />{shot.profile || 'Ohne Profil'}</span>{pressure && <span title="Druck" aria-label={`Druck: ${pressure}`}><PressureIcon />{pressure}</span>}</p>
           <p className="entry-recipe"><span aria-label="Dosis"><BasketIcon />{shot.dose == null ? '–' : formatNumber(shot.dose)} <small>g</small></span><span className="recipe-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span><span aria-label="Output"><Cup />{shot.output == null ? '–' : formatNumber(shot.output)} <small>g</small></span><span className="recipe-divider" aria-hidden="true">·</span><span aria-label="Laufzeit"><TimerIcon />{shot.duration == null ? '–' : formatNumber(shot.duration)} <small>s</small></span></p>
         </div>
       {(shot.note || shot.grind_advice) && <div className="entry-feedback">
@@ -438,7 +439,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
           ['Mahlgrad', <GrindIcon />, shot.grind == null ? '–' : formatNumber(shot.grind)],
           ['Profil', <ProfileIcon />, shot.profile || 'Ohne Profil'],
         ].map(([label, icon, value]) => <div key={String(label)}><dt>{icon}{label}</dt><dd>{value}</dd></div>)}</dl>
-        {shot.max_pressure != null && <p className="shot-dialog-line"><PressureIcon /><span>Maximaldruck: {formatNumber(shot.max_pressure)} bar</span></p>}
+        {pressure && <p className="shot-dialog-line"><PressureIcon /><span>Druck: {pressure}</span></p>}
         <ShotNote key={"note-" + shot.id} note={shot.note} own={shot.author_id === user} available={canWrite && online && !item} onSave={note => updateFeedback(shot, { note })} />
         {shot.grind_advice && <p>Nächster Mahlgrad: {shot.grind_advice === 'coarser' ? 'Gröber' : shot.grind_advice === 'finer' ? 'Feiner' : shot.grind_target != null ? formatNumber(shot.grind_target) : ''}</p>}
         <ShotRating value={shot.rating ?? null} editable={shot.author_id === user && canWrite && online && !item} onChange={rating => updateFeedback(shot, { rating })} />

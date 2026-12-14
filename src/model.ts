@@ -17,6 +17,7 @@ export type ShotFields = {
   note?: string | null
   flow_based?: boolean
   max_pressure?: number | null
+  pressure_text?: string | null
   grind_advice?: 'coarser' | 'finer' | 'exact' | null
   grind_target?: number | null
   rating?: number | null
