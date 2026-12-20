@@ -526,6 +526,7 @@ details > label { margin: .6rem 0; }
 .swipe-entry-content { position: relative; }
 .swipe-entry .entry { margin: 0; }
 .bean-swipe { overflow: visible; border-radius: 16px; min-width: 0; }
+.bean-swipe:has(.package-menu[open]) { z-index: 20; }
 .bean-swipe .swipe-entry-content { height: 100%; }
 .bean-swipe .bean-stock-card { height: 100%; box-sizing: border-box; }
 .bean-swipe :is(.swipe-delete-hint, .swipe-right-hint) { border-radius: 16px; }
