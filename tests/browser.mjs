@@ -728,7 +728,7 @@ try {
     const olderBean = { ...beans[0], id: crypto.randomUUID(), name: 'Ältere Bohne' }
     beans.push(olderBean)
     for (let i = 0; i < 6; i++) shots.push({
-      ...makeShot(i, 'Profil A'), bean_id: olderBean.id, basket_id: basket.id,
+      ...makeShot(i, 'Profil A'), bean_id: olderBean.id, basket_id: basket.id, grinder_id: grinder.id,
       brewed_at: new Date(brewTimes[i] - 365 * 86400000).toISOString(), dose: 15 + i, output: 30 + i, grind: 3 + i,
     })
     await first.clock.setFixedTime(new Date())
@@ -776,6 +776,37 @@ try {
     await first.locator('.basket-picker').getByRole('button', { name: /Eigenes Sieb/ }).click()
     assert.equal(await first.getByRole('slider', { name: 'Dosis', exact: true }).getAttribute('aria-valuenow'), '20')
     console.log('Bean previews open from home images, the library and the wizard, and history filters show bean photos.')
+
+    await first.getByRole('button', { name: 'Schritt 1: Bohne', exact: true }).click()
+    await first.locator('.wizard-actions').getByRole('button', { name: 'Letzte Bezüge', exact: true }).click()
+    const repeatRow = beanDialog.locator('.bean-shot-row').filter({ hasText: '20 g → 35 g' })
+    await repeatRow.scrollIntoViewIfNeeded()
+    await repeatRow.hover()
+    const touch = await mobile.newCDPSession(first)
+    const swipeBeanShot = async distance => {
+      const box = await repeatRow.boundingBox()
+      const x = box.x + 15, y = box.y + box.height / 2
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (let step = 1; step <= 8; step++) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + distance * step / 8, y }] })
+      }
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    const shotCountBeforeRepeat = shots.length
+    await swipeBeanShot(45)
+    assert.ok(await repeatRow.isVisible(), 'A short swipe leaves the overview open')
+    assert.equal(await shotDialog.count(), 0, 'Swiping does not open shot details')
+    await swipeBeanShot(115)
+    await first.getByRole('heading', { name: 'Ergebnis – 5/5', exact: true }).waitFor()
+    await beanDialog.waitFor({ state: 'hidden' })
+    assert.equal(await first.getByRole('slider', { name: 'Output', exact: true }).getAttribute('aria-valuenow'), '35')
+    assert.equal(shots.length, shotCountBeforeRepeat, 'Repeating starts a draft without saving')
+    await first.getByRole('button', { name: 'Schritt 4: Mahlgrad', exact: true }).click()
+    assert.equal(await first.getByRole('slider', { name: 'Mahlgrad', exact: true }).getAttribute('aria-valuenow'), '8')
+    await first.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click()
+    await first.getByRole('heading', { name: 'Bohne – 1/5', exact: true }).waitFor()
+    assert.equal(await first.locator('.shot-form').getByRole('button', { name: /Ältere Bohne/ }).getAttribute('aria-pressed'), 'true')
+    console.log('A right swipe in the bean overview repeats the shot and cancelling restores the original draft.')
   } else {
   await Promise.all([login(first, 'alex@example.test'), login(second, 'sam@example.test')])
   const navigationContext = await browser.newContext(devices['iPhone 13'])

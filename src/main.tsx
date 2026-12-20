@@ -549,6 +549,10 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
     {previewBean && <BeanShotDialog key={previewBean.id} bean={previewBean} baskets={data.baskets} shots={beanShots}
       online={online} loading={online && !views.beanRecent.fresh && !views.beanRecent.error} error={views.beanRecent.error}
       onRetry={views.beanRecent.retry} onShot={shot => setSelectedShot(shot.id)} onClose={() => setPreviewBeanId(null)}
+      onRepeat={canWrite ? shot => {
+        setPreviewBeanId(null)
+        setForm(true, shot)
+      } : undefined}
       onHistory={() => {
         setPreviewBeanId(null)
         changeHistoryFilter({ ...emptyHistoryFilter, bean: previewBean.id })
