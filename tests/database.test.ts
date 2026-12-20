@@ -41,6 +41,7 @@ test('migration enforces room isolation, one-time invites, ownership and import 
     await db.exec(await readFile(new URL('../supabase/migrations/202611120001_shot_ratings.sql', import.meta.url), 'utf8'))
     await db.exec(await readFile(new URL('../supabase/migrations/202611120002_profile_management.sql', import.meta.url), 'utf8'))
     await db.exec(await readFile(new URL('../supabase/migrations/202612010001_diary_loading.sql', import.meta.url), 'utf8'))
+    await db.exec(await readFile(new URL('../supabase/migrations/202612200001_brew_recipe_context.sql', import.meta.url), 'utf8'))
     const login = async (user: string) => db.exec(`set role authenticated; set request.jwt.claim.sub = '${user}';`)
     await login(admin)
     const { rows: [{ room }] } = await db.query<{ room: string }>("select create_room('Küche', 'Alex') as room")
@@ -128,6 +129,20 @@ test('migration enforces room isolation, one-time invites, ownership and import 
     await assert.rejects(db.query('update shots set rating = 6 where id = $1', [imported]), /check constraint/)
     await assert.rejects(db.query('update shots set rating = 0 where id = $1', [imported]), /check constraint/)
     await login(admin)
+    await login(guest)
+    const recipes = await db.query<{ id: string; grind: number }>(`
+      insert into shots (id, room_id, bean_id, grinder_id, brewed_at, dose, profile, grind)
+      select gen_random_uuid(), $1, $2, $3, date '2026-01-01' + day, dose, profile, grind
+      from (values (1, 19, 'Profil A', 10), (2, 19, 'Profil B', 12), (3, 18, 'Profil A', 8),
+                   (4, 18, 'Profil A', 9), (5, 18, 'Profil A', 11)) as recipe(day, dose, profile, grind)
+      returning id, grind`, [room, bean, grinder])
+    await login(admin)
+    const keys = new Set((await db.query<{ id: string }>('select id from diary_brew_context($1)', [room])).rows.map(row => row.id))
+    for (const recipe of recipes.rows.filter(row => [10, 12, 9, 11].includes(Number(row.grind)))) {
+      assert.ok(keys.has(recipe.id), 'Older combinations and the two latest advice candidates are available to another member')
+    }
+    assert.ok(!keys.has(recipes.rows.find(row => Number(row.grind) === 8)!.id))
+
     await db.query('delete from members where user_id = $1', [guest])
     await login(guest)
     assert.equal((await db.query('select id from shots')).rows.length, 0)
@@ -185,6 +200,7 @@ test('migration enforces room isolation, one-time invites, ownership and import 
     assert.ok(lastPage.every(row => !firstPage.some(item => item.id === row.id)), 'The offset loads a different page')
     const context = (await db.query('select id from diary_brew_context($1)', [protectedRoom])).rows
     assert.ok(context.length < 5, 'Repeated identical choices do not inflate the preparation context')
+
   } finally {
     await db.close()
   }

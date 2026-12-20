@@ -147,7 +147,7 @@ const server = createServer(async (request, response) => {
           profiles: [...new Set(rows.map(s => s.profile || ''))],
         })
       }
-      if (path.endsWith('/rpc/diary_brew_context')) return reply(response, visibleShots())
+      if (path.endsWith('/rpc/diary_brew_context')) return reply(response, resultWindow(visibleShots(), url.searchParams))
       if (path.endsWith('/rooms')) return reply(response, single ? room : [room])
       if (path.endsWith('/members')) return reply(response, members)
       if (path.endsWith('/grinders')) {
@@ -457,17 +457,21 @@ try {
     await first.reload()
     await result.waitFor()
     await first.getByRole('button', { name: 'Zurück', exact: true }).click()
+    assert.equal(await first.getByRole('slider', { name: 'Mahlgrad', exact: true }).getAttribute('aria-valuenow'), '3.2')
+    await first.getByRole('button', { name: 'Zurück', exact: true }).click()
     assert.equal(await first.getByRole('button', { name: source.profile, exact: false }).getAttribute('aria-pressed'), 'true')
+    await first.getByRole('button', { name: 'Weiter →', exact: true }).click()
     await first.getByRole('button', { name: 'Weiter →', exact: true }).click()
     await first.getByRole('button', { name: 'Bezug speichern', exact: true }).click()
     await first.locator('.history-entry').filter({ hasText: 'Alex' }).waitFor()
     assert.equal(shots.length, 2)
-    const { id, author_id, author_name, brewed_at, import_key, version, note, rating, ...fields } = source
+    const { id, author_id, author_name, brewed_at, import_key, version, note, rating, max_pressure, ...fields } = source
     const saved = shots.find(shot => shot.id !== id)
     assert.equal(saved.author_id, accounts['alex@example.test'].id)
     assert.equal(saved.import_key, null)
     assert.equal(saved.note, null)
     assert.equal(saved.rating, null)
+    assert.equal(saved.pressure_text, '8,5 bar')
     assert.ok(Date.parse(saved.brewed_at) > Date.parse(brewed_at))
     for (const [field, value] of Object.entries(fields)) assert.deepEqual(saved[field], value, field)
     assert.equal(source.version, version)
@@ -800,6 +804,74 @@ try {
   beans.splice(originalBeanCount)
   packages.splice(originalPackCount)
   console.log('Bean recipe note saves, can be edited and follows the selected bean above the wizard buttons.')
+
+  const combinationContext = await browser.newContext(devices['iPhone 13'])
+  const combinationPage = await combinationContext.newPage()
+  const otherBean = { ...beans[0], id: crypto.randomUUID(), name: 'Zweite Bohne' }
+  const otherBasket = { ...basket, id: crypto.randomUUID(), name: 'Zweites Sieb' }
+  beans.push(otherBean)
+  baskets.push(otherBasket)
+  profiles.push(...['Profil A', 'Profil B'].map(name => ({ id: crypto.randomUUID(), room_id: room.id, name })))
+  const combinationShots = [
+    { bean_id: beans[0].id, basket_id: basket.id, dose: 18, profile: 'Profil A', grind: 8 },
+    { bean_id: beans[0].id, basket_id: basket.id, dose: 19, profile: 'Profil A', grind: 10 },
+    { bean_id: beans[0].id, basket_id: basket.id, dose: 19, profile: 'Profil B', grind: 12 },
+    { bean_id: beans[0].id, basket_id: otherBasket.id, dose: 20, profile: 'Profil A', grind: 13 },
+    { bean_id: otherBean.id, basket_id: basket.id, dose: 18, profile: 'Profil A', grind: 7 },
+  ]
+  const shotCountBeforeCombinations = shots.length
+  for (const [index, fields] of combinationShots.entries()) {
+    shots.push({
+      ...fields, id: crypto.randomUUID(), room_id: room.id, version: 1, grinder_id: grinder.id,
+      brewed_at: new Date(2026, 0, index + 1).toISOString(),
+      author_id: accounts['sam@example.test'].id, author_name: 'Sam',
+    })
+  }
+  await login(combinationPage, 'alex@example.test')
+  await combinationPage.locator('.quick-brew').click()
+  await combinationPage.getByRole('button', { name: /Casa Blend/ }).click()
+  const next = combinationPage.getByRole('button', { name: 'Weiter →', exact: true })
+  const doseStep = combinationPage.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true })
+  const profileStep = combinationPage.getByRole('button', { name: 'Schritt 3: Profil', exact: true })
+  const doseSlider = combinationPage.getByRole('slider', { name: 'Dosis', exact: true })
+  const grindSlider = combinationPage.getByRole('slider', { name: 'Mahlgrad', exact: true })
+  const chooseProfile = async name => {
+    await combinationPage.locator('.profile-options').getByRole('button', { name: new RegExp(name) }).click()
+    await next.click()
+  }
+  await next.click()
+  assert.equal(await doseSlider.getAttribute('aria-valuenow'), '19')
+  await next.click()
+  await chooseProfile('Profil A')
+  assert.equal(await grindSlider.getAttribute('aria-valuenow'), '10')
+  await profileStep.click()
+  await chooseProfile('Profil B')
+  assert.equal(await grindSlider.getAttribute('aria-valuenow'), '12')
+  await doseStep.click()
+  await combinationPage.getByRole('button', { name: 'Dosis verringern', exact: true }).click({ clickCount: 2 })
+  await next.click()
+  await chooseProfile('Profil A')
+  assert.equal(await grindSlider.getAttribute('aria-valuenow'), '8')
+  await doseStep.click()
+  await combinationPage.getByRole('button', { name: /Zweites Sieb/ }).click()
+  assert.equal(await doseSlider.getAttribute('aria-valuenow'), '20')
+  await next.click()
+  await next.click()
+  assert.equal(await grindSlider.getAttribute('aria-valuenow'), '13')
+  await combinationPage.getByRole('button', { name: 'Schritt 1: Bohne', exact: true }).click()
+  await combinationPage.getByRole('button', { name: /Zweite Bohne/ }).click()
+  await next.click()
+  await combinationPage.getByRole('button', { name: /Eigenes Sieb/ }).click()
+  assert.equal(await doseSlider.getAttribute('aria-valuenow'), '18')
+  await next.click()
+  await next.click()
+  assert.equal(await grindSlider.getAttribute('aria-valuenow'), '7')
+  await combinationContext.close()
+  shots.splice(shotCountBeforeCombinations)
+  profiles.splice(-2)
+  beans.pop()
+  baskets.pop()
+  console.log('Bean and basket restore dose, while profile, dose and basket changes restore the original grind for each recipe.')
   // Existing navigation scenarios exercise the opt-in fast flow.
   await first.evaluate(user => localStorage.setItem('espresso-diary-quick-navigation:' + user, 'true'), accounts['alex@example.test'].id)
   await second.evaluate(user => localStorage.setItem('espresso-diary-quick-navigation:' + user, 'true'), accounts['sam@example.test'].id)
@@ -836,14 +908,14 @@ try {
   await first.getByRole('button', { name: 'Wert direkt eingeben', exact: true }).click()
   await first.evaluate(user => localStorage.setItem('espresso-diary-quick-navigation:' + user, 'true'), accounts['alex@example.test'].id)
   await presetPanel.getByRole('button', { name: '19 g', exact: true }).click()
-  await first.getByRole('heading', { name: 'Mahlgrad – 3/5', exact: true }).waitFor()
+  await first.getByRole('heading', { name: 'Profil – 3/5', exact: true }).waitFor()
   await first.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
   assert.equal(await first.getByRole('slider', { name: 'Dosis', exact: true }).getAttribute('aria-valuenow'), '19')
   await first.evaluate(user => localStorage.setItem('espresso-diary-quick-navigation:' + user, 'false'), accounts['alex@example.test'].id)
   await presetPanel.getByRole('button', { name: '14 g', exact: true }).click()
   assert.equal(await first.locator('.shot-form').getAttribute('data-step'), '2')
   await first.locator('.dose-value').tap({ force: true })
-  await first.getByRole('heading', { name: 'Mahlgrad – 3/5', exact: true }).waitFor()
+  await first.getByRole('heading', { name: 'Profil – 3/5', exact: true }).waitFor()
   await first.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
   await first.getByRole('button', { name: 'Wert direkt eingeben', exact: true }).click()
   await first.getByLabel('Dosis direkt', { exact: true }).fill('18')
@@ -855,9 +927,11 @@ try {
   assert.equal(await first.getByRole('slider', { name: 'Dosis', exact: true }).getAttribute('aria-valuemin'), '7')
   assert.equal(await first.getByRole('slider', { name: 'Dosis', exact: true }).getAttribute('aria-valuemax'), '25')
   await first.getByRole('button', { name: 'Weiter →', exact: true }).click()
-  await first.getByRole('heading', { name: 'Mahlgrad – 3/5', exact: true }).waitFor()
+  await first.getByRole('heading', { name: 'Profil – 3/5', exact: true }).waitFor()
+  await first.getByRole('button', { name: 'Weiter →', exact: true }).click()
+  await first.getByRole('heading', { name: 'Mahlgrad – 4/5', exact: true }).waitFor()
   await first.getByRole('slider', { name: 'Mahlgrad', exact: true }).tap()
-  await first.getByRole('heading', { name: 'Profil – 4/5', exact: true }).waitFor()
+  await first.getByRole('heading', { name: 'Ergebnis – 5/5', exact: true }).waitFor()
   await first.screenshot({ path: 'tests/mobile-results.png', animations: 'disabled' })
   await first.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
   await first.getByRole('slider', { name: 'Dosis', exact: true }).focus()
@@ -867,11 +941,11 @@ try {
   await first.getByRole('heading', { name: 'Kaffeemenge – 2/5', exact: true }).waitFor()
   assert.equal(await first.getByRole('slider', { name: 'Dosis', exact: true }).getAttribute('aria-valuenow'), draftDose)
   await first.getByRole('button', { name: 'Weiter →', exact: true }).click()
-  assert.equal(await first.locator('#shot-title').textContent(), 'Mahlgrad – 3/5')
+  assert.equal(await first.locator('#shot-title').textContent(), 'Profil – 3/5')
   await first.goBack()
   await first.getByRole('heading', { name: 'Kaffeemenge – 2/5', exact: true }).waitFor()
   await first.goForward()
-  await first.getByRole('heading', { name: 'Mahlgrad – 3/5', exact: true }).waitFor()
+  await first.getByRole('heading', { name: 'Profil – 3/5', exact: true }).waitFor()
   await first.getByRole('button', { name: 'Zurück', exact: true }).click()
   await first.getByRole('heading', { name: 'Kaffeemenge – 2/5', exact: true }).waitFor()
   assert.equal(await first.locator('#shot-title').textContent(), 'Kaffeemenge – 2/5')
@@ -893,8 +967,8 @@ try {
   for (const height of [500, 740, 844, 915]) {
     await first.setViewportSize({ width: 412, height })
     let grindPosition
-    for (const stage of [0, 1, 2, 3, 4]) {
-      await first.locator('.step-track button').nth([0, 2, 1, 3, 4].indexOf(stage)).click()
+    for (const [index, stage] of [0, 2, 3, 1, 4].entries()) {
+      await first.locator('.step-track button').nth(index).click()
       const layout = await first.evaluate(() => ({
         gap: innerHeight - document.querySelector('.shot-form').getBoundingClientRect().bottom,
         overflow: document.documentElement.scrollHeight - innerHeight,
@@ -1004,7 +1078,9 @@ try {
   await first.getByRole('heading', { name: 'Kaffeemenge – 2/5', exact: true }).waitFor()
   await first.getByRole('button', { name: 'Dosis erhöhen' }).click({ clickCount: 2 })
   await first.getByRole('button', { name: 'Weiter →' }).click()
-  await first.getByRole('heading', { name: 'Mahlgrad – 3/5', exact: true }).waitFor()
+  await first.getByRole('heading', { name: 'Profil – 3/5', exact: true }).waitFor()
+  await first.getByRole('button', { name: 'Weiter →' }).click()
+  await first.getByRole('heading', { name: 'Mahlgrad – 4/5', exact: true }).waitFor()
   for (const height of [844, 740]) {
     await first.setViewportSize({ width: 390, height })
     assert.equal(await first.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), true, 'Mahlgrad should fit viewport at ' + height)
@@ -1027,7 +1103,6 @@ try {
   await first.getByRole('button', { name: 'Mahlgrad erhöhen' }).click()
   await first.getByRole('button', { name: 'Weiter →' }).click()
   assert.equal(await first.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-  await first.getByRole('button', { name: 'Weiter →' }).click()
   for (let i = 0; i < 4; i++) await first.getByRole('button', { name: 'Output erhöhen' }).click()
   await first.screenshot({ path: 'tests/mobile-wizard.png', fullPage: true, animations: 'disabled' })
   await first.getByRole('button', { name: 'Bezug speichern' }).click()
@@ -1106,8 +1181,9 @@ try {
   await first.getByRole('button', { name: /Casa Blend/ }).waitFor()
   await first.getByRole('button', { name: 'Weiter →' }).click()
   await first.getByRole('button', { name: 'Weiter →' }).click()
+  await first.getByRole('button', { name: 'Weiter →' }).click()
   assert.equal(await first.getByRole('slider', { name: 'Mahlgrad' }).getAttribute('aria-valuenow'), '0.2')
-  await first.getByRole('button', { name: 'Zurück', exact: true }).click()
+  await first.getByRole('button', { name: 'Schritt 2: Kaffeemenge', exact: true }).click()
   assert.equal(await first.getByRole('slider', { name: 'Dosis' }).getAttribute('aria-valuenow'), '19')
   const dial = first.getByRole('slider', { name: 'Dosis' }); await dial.scrollIntoViewIfNeeded(); await settleHeader(first); const rect = await dial.boundingBox()
   const fillBefore = Number(await first.locator('.basket-coffee').getAttribute('height'))
@@ -1291,7 +1367,6 @@ try {
   assert.equal(await first.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await first.locator('.basket-picker').screenshot({ path: 'tests/mobile-basket-selection.png' })
   await first.getByRole('button', { name: 'Weiter →' }).click()
-  await first.getByRole('button', { name: 'Weiter →' }).click()
   for (const viewport of [{ width: 1024, height: 800 }, { width: 390, height: 844 }]) {
     await first.setViewportSize(viewport)
     assert.ok(await first.locator('.wizard-fields').evaluate(el => el.querySelector('.profile-options').getBoundingClientRect().top - el.getBoundingClientRect().top < 12), 'Profile list starts at the top')
@@ -1303,12 +1378,12 @@ try {
   assert.equal(await first.getByRole('button', { name: /Spontaner Espresso/ }).getAttribute('aria-pressed'), 'true')
   assert.equal(profiles.at(-1).name, 'Spontaner Espresso')
   await first.locator('.profile-options').getByRole('button', { name: /Spontaner Espresso/ }).click()
-  await first.getByRole('heading', { name: 'Ergebnis – 5/5', exact: true }).waitFor()
+  await first.getByRole('heading', { name: 'Mahlgrad – 4/5', exact: true }).waitFor()
   await first.getByRole('button', { name: 'Zurück', exact: true }).click()
-  await first.getByRole('heading', { name: 'Profil – 4/5', exact: true }).waitFor()
+  await first.getByRole('heading', { name: 'Profil – 3/5', exact: true }).waitFor()
   assert.equal(await first.locator('.profile-options').getByRole('button', { name: /Spontaner Espresso/ }).getAttribute('aria-pressed'), 'true')
   await first.locator('.profile-options').getByRole('button', { name: /Ohne Profil/ }).click()
-  assert.equal(await first.locator('.shot-form').getAttribute('data-step'), '4')
+  assert.equal(await first.locator('.shot-form').getAttribute('data-step'), '1')
   await first.getByRole('button', { name: 'Zurück', exact: true }).click()
   assert.equal(await first.locator('.profile-options').getByRole('button', { name: /Ohne Profil/ }).getAttribute('aria-pressed'), 'true')
   await first.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click(); await openPersonalSettings(first)
@@ -1495,7 +1570,7 @@ try {
   await swipeStep(80)
   await first.locator('.shot-form[data-step="0"]').waitFor()
   await first.emulateMedia({ reducedMotion: 'no-preference' })
-  for (const stage of [2, 1, 3, 4]) {
+  for (const stage of [2, 3, 1, 4]) {
     await swipeStep(-80)
     await first.locator('.shot-form[data-step="' + stage + '"]').waitFor()
   }
@@ -1504,7 +1579,7 @@ try {
   await swipeStep(-80)
   assert.equal(await currentStep(), '4', 'Swiping past the last step never saves the shot')
   assert.equal(shots.length, savedCount)
-  for (const stage of [3, 1, 2, 0]) {
+  for (const stage of [1, 3, 2, 0]) {
     await swipeStep(80)
     await first.locator('.shot-form[data-step="' + stage + '"]').waitFor()
   }
@@ -1540,9 +1615,6 @@ try {
   await second.locator('.quick-brew').click()
   await second.locator('.shot-form').waitFor()
   await second.getByRole('button', { name: new RegExp(beans[0].name) }).click()
-  await second.getByRole('button', { name: 'Schritt 3: Mahlgrad', exact: true }).click()
-  await second.locator('.precise > summary').click()
-  await second.getByLabel('Mahlgrad direkt', { exact: true }).fill('3')
   await second.getByRole('button', { name: /Schritt .*: Profil/ }).click()
   await second.getByRole('button', { name: '＋ Neues Profil', exact: true }).click()
   await second.getByLabel('Profilname', { exact: true }).fill('Gemeinsamer Flow')
@@ -1550,6 +1622,9 @@ try {
   await second.getByLabel('Profilname', { exact: true }).waitFor({ state: 'hidden' })
   assert.equal(profiles.filter(p => p.name === 'Gemeinsamer Flow').length, 1)
   await second.locator('.profile-options').getByRole('button', { name: /Gemeinsamer Flow/ }).click()
+  await second.locator('.precise > summary').click()
+  await second.getByLabel('Mahlgrad direkt', { exact: true }).fill('3')
+  await second.getByRole('button', { name: 'Weiter →', exact: true }).click()
   await second.getByLabel('Notiz', { exact: true }).fill('Süß und rund\nNächstes Mal etwas gröber')
   const pressureField = second.getByLabel('Druck', { exact: true })
   await pressureField.fill('9-6')
@@ -1609,7 +1684,8 @@ try {
       await option.click()
     }
   }
-  await first.getByRole('button', { name: 'Schritt 3: Mahlgrad', exact: true }).click()
+  await first.getByRole('button', { name: 'Schritt 3: Profil', exact: true }).click()
+  await first.locator('.profile-options').getByRole('button', { name: /Gemeinsamer Flow/ }).click()
   assert.equal(await first.getByRole('slider', { name: 'Mahlgrad', exact: true }).getAttribute('aria-valuenow'), '3')
   assert.equal(await first.locator('.dial-recommendation').count(), 1)
   assert.ok((await first.locator('.dial-advice').textContent()).includes('Sam'))
@@ -1638,12 +1714,12 @@ try {
   await first.screenshot({ path: 'tests/mobile-grind-advice.png', animations: 'disabled' })
   await first.getByRole('button', { name: 'Schritt 1: Bohne', exact: true }).click()
   await first.getByRole('button', { name: /Feedback Bohne B/ }).click()
-  await first.getByRole('button', { name: 'Schritt 3: Mahlgrad', exact: true }).click()
+  await first.getByRole('button', { name: 'Schritt 4: Mahlgrad', exact: true }).click()
   assert.equal(await first.getByRole('slider', { name: 'Mahlgrad', exact: true }).getAttribute('aria-valuenow'), '5')
   assert.equal(await first.locator('.dial-advice').count(), 0)
   await first.getByRole('button', { name: 'Schritt 1: Bohne', exact: true }).click()
   await first.getByRole('button', { name: new RegExp(beans[0].name) }).click()
-  await first.getByRole('button', { name: 'Schritt 3: Mahlgrad', exact: true }).click()
+  await first.getByRole('button', { name: 'Schritt 4: Mahlgrad', exact: true }).click()
   assert.equal(await first.getByRole('slider', { name: 'Mahlgrad', exact: true }).getAttribute('aria-valuenow'), '3')
   await first.getByRole('button', { name: /Schritt .*: Ergebnis/ }).click()
   assert.equal(await first.getByLabel('Notiz', { exact: true }).inputValue(), '')
@@ -1678,7 +1754,7 @@ try {
   await first.locator('.quick-brew').click()
   await first.locator('.shot-form').waitFor()
   await first.getByRole('button', { name: new RegExp(beans[0].name) }).click()
-  await first.getByRole('button', { name: 'Schritt 3: Mahlgrad', exact: true }).click()
+  await first.getByRole('button', { name: 'Schritt 4: Mahlgrad', exact: true }).click()
   assert.equal(await first.locator('.dial-advice').count(), 0, 'A new shot without advice expires the previous recommendation')
   await first.locator('.shot-form > .section-heading').getByRole('button', { name: 'Abbrechen', exact: true }).click(); await openPersonalSettings(first)
 
@@ -2214,11 +2290,11 @@ try {
   assert.equal(await preferencePage.locator('.shot-form').getAttribute('data-step'), '0', 'Default bean choice waits for Weiter')
   await preferencePage.getByRole('button', { name: 'Weiter →', exact: true }).click()
   assert.equal(await preferencePage.locator('.shot-form').getAttribute('data-step'), '2')
-  await preferencePage.getByRole('button', { name: 'Schritt 4: Profil', exact: true }).click()
+  await preferencePage.getByRole('button', { name: 'Schritt 3: Profil', exact: true }).click()
   await preferencePage.locator('.profile-options').getByRole('button', { name: /Ohne Profil/ }).click()
   assert.equal(await preferencePage.locator('.shot-form').getAttribute('data-step'), '3', 'Default profile choice waits for Weiter')
   await preferencePage.getByRole('button', { name: 'Weiter →', exact: true }).click()
-  assert.equal(await preferencePage.locator('.shot-form').getAttribute('data-step'), '4')
+  assert.equal(await preferencePage.locator('.shot-form').getAttribute('data-step'), '1')
   await cancelPreferenceShot()
   await openPreferences()
   await preferencePage.getByRole('switch', { name: 'Schnellauswahl', exact: true }).click()
@@ -2231,9 +2307,9 @@ try {
     await preferencePage.locator('.shot-form').waitFor()
     await preferencePage.locator('.shot-form[data-step="0"] .bean-picture-card').first().click()
     await preferencePage.locator('.shot-form[data-step="2"]').waitFor()
-    await preferencePage.getByRole('button', { name: 'Schritt 4: Profil', exact: true }).click()
+    await preferencePage.getByRole('button', { name: 'Schritt 3: Profil', exact: true }).click()
     await preferencePage.locator('.profile-options').getByRole('button', { name: /Ohne Profil/ }).click()
-    await preferencePage.locator('.shot-form[data-step="4"]').waitFor()
+    await preferencePage.locator('.shot-form[data-step="1"]').waitFor()
     await cancelPreferenceShot()
   }
   await preferenceContext.setOffline(false)

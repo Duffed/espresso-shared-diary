@@ -120,14 +120,28 @@ export function profileOptions(profiles: Profile[], shots: Shot[], user: string,
   return [...names, '']
 }
 
-export function latestBeanShot(shots: Shot[], bean: string, grinder: string, basket?: string): Shot | undefined {
-  if (!bean || !grinder) return undefined
-  return shots.filter(s => s.bean_id === bean && s.grinder_id === grinder && (basket === undefined || (s.basket_id ?? '') === basket))
-    .sort((a, b) => Date.parse(b.brewed_at) - Date.parse(a.brewed_at) || a.id.localeCompare(b.id))[0]
+type GrindRecipe = { beanId: string; basketId: string; dose: number | null; profile: string }
+
+function newestShot(shots: Shot[], matches: (shot: Shot) => boolean): Shot | undefined {
+  let latest: Shot | undefined
+  for (const shot of shots) {
+    if (!matches(shot)) continue
+    const order = latest ? Date.parse(shot.brewed_at) - Date.parse(latest.brewed_at) : 1
+    if (!latest || order > 0 || (order === 0 && shot.id < latest.id)) latest = shot
+  }
+  return latest
 }
-export function beanGrind(shots: Shot[], bean: string, grinder?: Grinder, basket?: string): number {
+
+export function latestRecipeShot(shots: Shot[], recipe: GrindRecipe, grinderId: string, requireGrind = false): Shot | undefined {
+  if (!recipe.beanId || !grinderId) return undefined
+  return newestShot(shots, shot => shot.bean_id === recipe.beanId && shot.grinder_id === grinderId
+    && (shot.basket_id ?? '') === recipe.basketId && (shot.dose ?? null) === recipe.dose
+    && (shot.profile ?? '') === recipe.profile && (!requireGrind || shot.grind != null))
+}
+
+export function recipeGrind(shots: Shot[], recipe: GrindRecipe, grinder?: Grinder): number {
   if (!grinder) return 0
-  const last = latestBeanShot(shots.filter(s => s.grind != null), bean, grinder.id, basket)
+  const last = latestRecipeShot(shots, recipe, grinder.id, true)
   return last?.grind != null && onScale(last.grind, grinder.minimum, grinder.maximum, grinder.step) ? last.grind : grinder.minimum
 }
 export function adviceText(shot: Pick<ShotFields, 'grind_advice' | 'grind_target'>): string {
@@ -136,11 +150,10 @@ export function adviceText(shot: Pick<ShotFields, 'grind_advice' | 'grind_target
 }
 
 // Stable stage IDs preserve open drafts when the display order changes.
-export const shotSteps: readonly number[] = [0, 2, 1, 3, 4]
+export const shotSteps: readonly number[] = [0, 2, 3, 1, 4]
 
-/** Room-wide dose history, independent of bean, grinder and author. */
-export function basketDose(shots: Shot[], basket: string, capacity?: number | null): number {
- const last = shots.filter(shot => (shot.basket_id ?? '') === basket && shot.dose != null && Number.isFinite(shot.dose) && shot.dose > 0 && shot.dose < 1000)
-  .sort((a,b) => Date.parse(b.brewed_at)-Date.parse(a.brewed_at) || a.id.localeCompare(b.id))[0]
- return last?.dose ?? (capacity != null && Number.isFinite(capacity) && capacity > 0 && capacity < 1000 ? capacity : 18)
+export function beanDose(shots: Shot[], beanId: string, basketId: string, capacity?: number | null): number {
+  const last = newestShot(shots, shot => (shot.bean_id ?? '') === beanId && (shot.basket_id ?? '') === basketId
+    && shot.dose != null && Number.isFinite(shot.dose) && shot.dose > 0 && shot.dose < 1000)
+  return last?.dose ?? (capacity != null && Number.isFinite(capacity) && capacity > 0 && capacity < 1000 ? capacity : 18)
 }

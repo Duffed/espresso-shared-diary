@@ -212,11 +212,18 @@ export async function loadHistoryOptions(room: string, signal: AbortSignal) {
 }
 
 export async function loadBrewContext(room: string, signal: AbortSignal) {
-  const result = await api.rpc('diary_brew_context', { target_room: room })
-    .select('id,room_id,author_id,author_name,version,import_key,brewed_at,bean_id,grinder_id,basket_id,profile,grind,grind_advice,grind_target,dose,output,duration,temperature')
-    .order('brewed_at', { ascending: false }).order('id').abortSignal(signal)
-  if (result.error) throw result.error
-  return result.data as unknown as Shot[]
+  const shots: Shot[] = []
+  const pageSize = 500
+  for (let start = 0; ; start += pageSize) {
+    const result = await api.rpc('diary_brew_context', { target_room: room })
+      .select('id,room_id,author_id,author_name,version,import_key,brewed_at,bean_id,grinder_id,basket_id,profile,grind,grind_advice,grind_target,dose,output,duration,temperature')
+      .order('brewed_at', { ascending: false }).order('id')
+      .range(start, start + pageSize - 1).abortSignal(signal)
+    if (result.error) throw result.error
+    const page = result.data as unknown as Shot[]
+    shots.push(...page)
+    if (page.length < pageSize) return shots
+  }
 }
 
 export async function loadUsageShots(room: string, signal: AbortSignal) {

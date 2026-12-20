@@ -1,36 +1,59 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { basketDose, beanGrind, latestBeanShot, adviceText, type Shot, type Grinder } from '../src/model.ts'
+import { beanDose, recipeGrind, latestRecipeShot, adviceText, type Shot, type Grinder } from '../src/model.ts'
+
 const grinder = { id: 'm', minimum: 0, maximum: 15, step: .1 } as Grinder
-const shot = (id: string, bean: string, grind: number, time: number, author = 'a', advice: Shot['grind_advice'] = null): Shot => ({ id, bean_id: bean, grinder_id: 'm', grind, brewed_at: new Date(time).toISOString(), author_id: author, grind_advice: advice } as Shot)
-test('grind follows room-wide bean and grinder history, not the last author or bean', () => {
- const shots = [shot('a', 'A', 3, 1), shot('b', 'B', 5, 2)]
- assert.equal(beanGrind(shots, 'A', grinder), 3)
- assert.equal(beanGrind(shots, 'B', grinder), 5)
- shots.push(shot('c', 'A', 4, 3, 'other'))
- assert.equal(beanGrind(shots, 'A', grinder), 4)
- assert.equal(beanGrind(shots, 'C', grinder), 0)
- assert.equal(beanGrind(shots, 'A', { ...grinder, id: 'other' }), 0)
- assert.equal(beanGrind(shots, '', grinder), 0)
- assert.equal(beanGrind(shots, 'A', { ...grinder, maximum: 2 }), 0)
-})
-test('only newest shot supplies advice and equal timestamps have deterministic order', () => {
- const shots = [shot('b', 'A', 3, 1, 'a', 'coarser'), shot('a', 'A', 3, 1)]
- assert.equal(latestBeanShot(shots, 'A', 'm')?.id, 'a')
- assert.equal(adviceText(latestBeanShot(shots, 'A', 'm')!), '')
- assert.equal(adviceText({ grind_advice: 'exact', grind_target: 3.2 }), '3,2')
- assert.equal(adviceText({ grind_advice: 'finer' }), 'Feiner')
- assert.equal(adviceText({ grind_advice: 'coarser' }), 'Gröber')
+const recipe = { beanId: 'A', basketId: 'A', dose: 19, profile: 'Profil A' }
+const shot = (id: string, grind: number, time: number, fields: Partial<Shot> = {}): Shot => ({
+  id, bean_id: 'A', basket_id: 'A', grinder_id: 'm', profile: 'Profil A', dose: 19, grind,
+  brewed_at: new Date(time).toISOString(), author_id: 'a', ...fields,
+} as Shot)
+
+test('grind history matches the bean, basket, dose, profile and grinder across authors', () => {
+  const shots = [
+    shot('a', 9, 1),
+    shot('b', 10, 2, { author_id: 'other' }),
+    shot('c', 12, 3, { profile: 'Profil B' }),
+    shot('d', 8, 4, { dose: 18 }),
+    shot('e', 7, 5, { basket_id: 'B' }),
+    shot('f', 6, 6, { bean_id: 'B' }),
+    shot('g', 4, 7, { grinder_id: 'other' }),
+  ]
+  assert.equal(recipeGrind(shots, recipe, grinder), 10)
+  assert.equal(recipeGrind(shots, { ...recipe, profile: 'Profil B' }, grinder), 12)
+  assert.equal(recipeGrind(shots, { ...recipe, dose: 18 }, grinder), 8)
+  assert.equal(recipeGrind(shots, { ...recipe, basketId: 'B' }, grinder), 7)
+  assert.equal(recipeGrind(shots, { ...recipe, beanId: 'B' }, grinder), 6)
+  assert.equal(recipeGrind(shots, recipe, { ...grinder, id: 'other' }), 4)
+  assert.equal(recipeGrind(shots, { ...recipe, basketId: '' }, grinder), 0)
+  assert.equal(recipeGrind(shots, recipe, { ...grinder, maximum: 2 }), 0)
 })
 
-test('basket-specific grind history preserves A/B/A and no-basket isolation',()=>{const rows=[{...shot('a','A',3,1),basket_id:'A'},{...shot('b','A',5,2),basket_id:'B'}];assert.equal(beanGrind(rows,'A',grinder,'A'),3);assert.equal(beanGrind(rows,'A',grinder,'B'),5);assert.equal(beanGrind(rows,'A',grinder,''),0)})
+test('the newest exact recipe decides the advice, with stable order for equal timestamps', () => {
+  const shots = [
+    shot('b', 3, 1, { grind_advice: 'coarser' }),
+    shot('a', 3, 1),
+    shot('c', 3, 2, { profile: 'Profil B', grind_advice: 'finer' }),
+  ]
+  assert.equal(latestRecipeShot(shots, recipe, grinder.id)?.id, 'a')
+  assert.equal(adviceText(latestRecipeShot(shots, recipe, grinder.id)!), '')
+  assert.equal(adviceText({ grind_advice: 'exact', grind_target: 3.2 }), '3,2')
+  assert.equal(adviceText({ grind_advice: 'finer' }), 'Feiner')
+  assert.equal(adviceText({ grind_advice: 'coarser' }), 'Gröber')
+})
 
-test('dose follows basket across beans and authors with stable history and capacity fallback',()=>{
- const rows=[{...shot('a','Coffee A',3,1),basket_id:'A',dose:18.5},{...shot('b','Coffee B',5,2,'other'),basket_id:'B',dose:21},{...shot('c','Coffee B',4,3,'other'),basket_id:'A',dose:19}]
- assert.equal(basketDose(rows,'A'),19)
- assert.equal(basketDose(rows,'B'),21)
- assert.equal(basketDose(rows,'unused',14),14)
- assert.equal(basketDose(rows,'unused'),18)
- assert.equal(basketDose([...rows,{...rows[0],id:'z',dose:null,brewed_at:new Date(4).toISOString()}],'A'),19)
- assert.equal(basketDose([...rows,{...rows[2],id:'aa',dose:20}],'A'),20)
+test('dose follows coffee and basket across authors, with a capacity fallback', () => {
+  const shots = [
+    shot('a', 3, 1, { dose: 18.5 }),
+    shot('b', 5, 2, { basket_id: 'B', dose: 21 }),
+    shot('c', 4, 3, { bean_id: 'B', dose: 18 }),
+    shot('d', 4, 4, { author_id: 'other' }),
+    shot('e', 4, 5, { dose: null }),
+  ]
+  assert.equal(beanDose(shots, 'A', 'A'), 19)
+  assert.equal(beanDose(shots, 'B', 'A'), 18)
+  assert.equal(beanDose(shots, 'A', 'B'), 21)
+  assert.equal(beanDose(shots, 'B', 'B', 14), 14)
+  assert.equal(beanDose(shots, 'B', 'B'), 18)
+  assert.equal(beanDose([...shots, { ...shots[3], id: 'aa', dose: 20 }], 'A', 'A'), 20)
 })

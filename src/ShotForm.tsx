@@ -1,7 +1,7 @@
 import { BasketIcon, BeanIcon, GrindIcon, ProfileIcon, ResultIcon } from './Icons'
 import { useStepMotion } from './useStepMotion'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { shotSteps, DiaryError, decimal, basketDose, beanGrind, latestBeanShot, adviceText, formatNumber, grinderName, onScale, parseGaggiMate, profileOptions, type RoomData, type Shot, type ShotFields } from './model'
+import { shotSteps, DiaryError, decimal, beanDose, recipeGrind, latestRecipeShot, adviceText, formatNumber, grinderName, onScale, parseGaggiMate, profileOptions, type RoomData, type Shot, type ShotFields } from './model'
 import { errorText, Notice } from './ui'
 import { BasketPicker } from './BasketPicker'
 import { api } from './data'
@@ -55,10 +55,9 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
   const beanRecipeNote = stage === 0 ? data.beans?.find(bean => bean.id === beanId)?.recipe_note?.trim() : undefined
   const [grinderId, setGrinderId] = useState(draft.grinderId ?? (repeat ? repeat.grinder_id : initialGrinder?.id) ?? '')
   const [basketId, setBasketId] = useState(draft.basketId ?? (repeat ? repeat.basket_id : initialBasket?.id) ?? '')
-  const [grind, setGrind] = useState(() => {
+  const [grindOverride, setGrindOverride] = useState(() => {
     if (draft.grind !== undefined) return draft.grind
-    if (repeat) return repeat.grind ?? null
-    return editing?.grind ?? beanGrind(data.shots, beanId, data.grinders.find(g => g.id === grinderId), basketId)
+    return copied ? copied.grind ?? null : undefined
   })
   const [addingProfile, setAddingProfile] = useState(draft.addingProfile ?? false)
   const [newProfile, setNewProfile] = useState(draft.newProfile ?? '')
@@ -72,37 +71,56 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
   const [advice, setAdvice] = useState<NonNullable<ShotFields['grind_advice']> | ''>(draft.advice ?? copied?.grind_advice ?? '')
   const [target, setTarget] = useState(draft.target ?? (copied?.grind_target != null ? String(copied.grind_target) : ''))
   const [rating, setRating] = useState<number | null>(draft.rating ?? null)
+  function resetGrind() {
+    setGrindOverride(undefined)
+    setAdvice('')
+    setTarget('')
+  }
   function selectProfile(name: string) {
+    if (name !== profile) resetGrind()
     setProfile(name)
     const flow = copied && name === copied.profile ? copied.flow_based ?? false : data.profiles.find(p => p.name === name)?.flow_based ?? false
     setFlowBased(flow)
     if (!flow) setPressureText('')
   }
-  const defaultDose = (id: string) => basketDose(data.shots, id, data.baskets.find(b => b.id === id)?.capacity)
-  const [values, setValues] = useState<Measurements>(() => {
-    if (repeat) return draft.values ?? {
-      dose: repeat.dose ?? null,
+  const defaultDose = () => beanDose(data.shots, beanId, basketId, data.baskets.find(b => b.id === basketId)?.capacity)
+  const [doseOverride, setDoseOverride] = useState(draft.values ? draft.values.dose : copied?.dose)
+  const dose = doseOverride === undefined ? defaultDose() : doseOverride
+  const grinder = data.grinders.find(g => g.id === grinderId)
+  const recipe = { beanId, basketId, dose, profile }
+  const grind = grindOverride === undefined ? recipeGrind(data.shots, recipe, grinder) : grindOverride
+  const [results, setResults] = useState<Omit<Measurements, 'dose'>>(() => {
+    if (draft.values) {
+      const { output, duration, temperature } = draft.values
+      return { output, duration, temperature }
+    }
+    if (repeat) return {
       output: repeat.output ?? null,
       duration: repeat.duration ?? null,
       temperature: repeat.temperature ?? null,
     }
     const saved = {
-      dose: draft.values?.dose ?? editing?.dose ?? defaultDose(basketId),
-      output: draft.values?.output ?? initial?.output ?? defaultResults.output,
-      duration: draft.values?.duration ?? initial?.duration ?? defaultResults.duration,
-      temperature: Math.round(draft.values?.temperature ?? initial?.temperature ?? defaultResults.temperature),
+      output: initial?.output ?? defaultResults.output,
+      duration: initial?.duration ?? defaultResults.duration,
+      temperature: Math.round(initial?.temperature ?? defaultResults.temperature),
     }
     return editing ? saved : { ...saved, output: Number(normalizeResult(saved.output, 10000).toFixed(1)), duration: Number(normalizeResult(saved.duration, 86400).toFixed(1)) }
   })
+  const values = { dose, ...results }
+  function changeDose(value: number) {
+    if (value !== dose) {
+      setDoseOverride(value)
+      resetGrind()
+    }
+  }
   const [brewedAt, setBrewedAt] = useState(draft.brewedAt ?? editing?.brewed_at ?? new Date().toISOString())
   const [importKey, setImportKey] = useState<string | null>(draft.importKey ?? null)
   const [error, setError] = useState('')
   const [warning, setWarning] = useState(draft.warning ?? '')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ beanId, grinderId, basketId, grind, profile, values, brewedAt, importKey, warning, addingProfile, newProfile, note, flowBased, maxPressure: pressureText, advice, target, newFlowBased, rating })) } catch { /* Optional storage. */ }
-  }, [draftKey, beanId, grinderId, basketId, grind, profile, values, brewedAt, importKey, warning, addingProfile, newProfile, note, flowBased, pressureText, advice, target, newFlowBased, rating])
-  const grinder = data.grinders.find(g => g.id === grinderId)
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ beanId, grinderId, basketId, grind, profile, values: { dose, ...results }, brewedAt, importKey, warning, addingProfile, newProfile, note, flowBased, maxPressure: pressureText, advice, target, newFlowBased, rating })) } catch { /* Optional storage. */ }
+  }, [draftKey, beanId, grinderId, basketId, grind, profile, dose, results, brewedAt, importKey, warning, addingProfile, newProfile, note, flowBased, pressureText, advice, target, newFlowBased, rating])
   const selectableGrinders = data.grinders.filter(g => !g.archived || g.id === grinderId)
   const recent = [...new Set(data.shots.filter(s => s.author_id === user).map(s => s.bean_id).filter(Boolean))].map(id => data.beans?.find(b => b.id === id)).filter(b => b && !b.archived).slice(0, 3)
   const otherBeans = (data.beans ?? []).filter(bean => (!bean.archived || bean.id === beanId) && !recent.some(item => item?.id === bean.id))
@@ -119,18 +137,29 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
       const result = await api.rpc('create_room_profile', { target_room: data.room.id, profile_name: name, is_flow_based: newFlowBased }).single<{ name: string; flow_based: boolean }>()
       if (result.error) throw result.error
       await refreshProfiles()
+      if (result.data.name !== profile) resetGrind()
       setProfile(result.data.name); setFlowBased(result.data.flow_based); setPressureText(''); setAddingProfile(false); setNewProfile(''); setNewFlowBased(false)
     } catch (reason) { setError(errorText(reason, 'Das Profil konnte nicht gespeichert werden.')) }
     finally { setBusy(false) }
   }
   function selectBean(id: string) {
-    if (id !== beanId) { setGrind(beanGrind(data.shots, id, grinder, basketId)); setAdvice(''); setTarget('') }
-    setBeanId(id); if (readQuickNavigation(user)) setStage(2)
+    if (id !== beanId) {
+      setBeanId(id)
+      setDoseOverride(undefined)
+      resetGrind()
+    }
+    if (readQuickNavigation(user)) setStage(2)
+  }
+  function selectBasket(id: string) {
+    if (id === basketId) return
+    setBasketId(id)
+    setDoseOverride(undefined)
+    resetGrind()
   }
   function selectGrinder(id: string) {
+    if (id === grinderId) return
     setGrinderId(id)
-    const scale = data.grinders.find(g => g.id === id)
-    setGrind(beanGrind(data.shots, beanId, scale, basketId)); setAdvice(''); setTarget('')
+    resetGrind()
   }
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -169,11 +198,12 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
         if (duplicate.data) throw new DiaryError('Dieser GaggiMate-Bezug wurde bereits importiert.')
       }
       setImportKey(result.importKey); setBrewedAt(result.fields.brewed_at!); selectProfile(result.fields.profile ?? '')
-      setValues(previous => ({ dose: result.fields.dose ?? previous.dose, output: Number(normalizeResult(result.fields.output ?? previous.output ?? defaultResults.output, 10000).toFixed(1)), duration: Number(normalizeResult(result.fields.duration ?? previous.duration ?? defaultResults.duration, 86400).toFixed(1)), temperature: Math.round(result.fields.temperature ?? previous.temperature ?? defaultResults.temperature) }))
+      if (result.fields.dose != null) changeDose(result.fields.dose)
+      setResults(previous => ({ output: Number(normalizeResult(result.fields.output ?? previous.output ?? defaultResults.output, 10000).toFixed(1)), duration: Number(normalizeResult(result.fields.duration ?? previous.duration ?? defaultResults.duration, 86400).toFixed(1)), temperature: Math.round(result.fields.temperature ?? previous.temperature ?? defaultResults.temperature) }))
       setWarning(result.incomplete ? 'Die Aufzeichnung ist unvollständig. Bitte prüfe die Werte.' : 'Import geladen. Bitte prüfe die Werte.')
     } catch (reason) { setError(errorText(reason)) } finally { setBusy(false) }
   }
-  const previous = latestBeanShot(data.shots.filter(s => s.id !== editing?.id), beanId, grinderId, basketId)
+  const previous = stage === 1 ? latestRecipeShot(data.shots.filter(shot => shot.id !== editing?.id), recipe, grinderId) : undefined
   const recommendation = previous && adviceText(previous) ? {
     label: adviceText(previous),
     origin: previous.grind != null && grinder && onScale(previous.grind, grinder.minimum, grinder.maximum, grinder.step) ? previous.grind : undefined,
@@ -183,10 +213,10 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
   } : undefined
   function measure(key: keyof Measurements, label: string, unit: string, max: number) {
     const value = values[key]
-    const change = (next: number) => setValues(previous => ({ ...previous, [key]: next }))
-    if (value === null) return <button type="button" className="quiet" onClick={() => change(key === 'dose' ? defaultDose(basketId) : defaultResults[key])}>{label} angeben</button>
-    if (key === 'dose') return <VerticalDial basket presetUser={user} onConfirm={() => setStage(1)} onPresetSelect={() => { if (readQuickNavigation(user)) setStage(1) }}
-      label={label} unit={unit} value={value} min={Math.min(doseRange.min, value)} max={Math.max(doseRange.max, value)} step={0.5} perDrag={dialRevolutions[key]} onChange={change} />
+    const change = key === 'dose' ? changeDose : (next: number) => setResults(previous => ({ ...previous, [key]: next }))
+    if (value === null) return <button type="button" className="quiet" onClick={() => change(key === 'dose' ? defaultDose() : defaultResults[key])}>{label} angeben</button>
+    if (key === 'dose') return <VerticalDial basket presetUser={user} onConfirm={() => setStage(3)} onPresetSelect={() => { if (readQuickNavigation(user)) setStage(3) }}
+      label={label} unit={unit} value={value} min={Math.min(doseRange.min, value)} max={Math.max(doseRange.max, value)} step={0.5} perDrag={dialRevolutions[key]} onChange={changeDose} />
     if (key === 'temperature') return <Dial label={label} unit={unit} value={value} min={Math.min(1, value)} max={Math.max(max, value)} step={1} perRevolution={dialRevolutions[key]} onChange={change} />
     return <VerticalDial label={label} unit={unit} value={value} min={Math.min(resultStep, value)} max={Math.max(max, value)} step={resultStep} perDrag={dialRevolutions[key]} onChange={change} />
   }
@@ -255,9 +285,9 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
           </button>)}</div></section>}
 
       </>}
-      {stage === 1 && <>{selectableGrinders.length > 1 || (copied && !grinderId && selectableGrinders.length > 0) ? <label>Mühle<select value={grinderId} onChange={e => selectGrinder(e.target.value)}><option value="">Keine Mühle</option>{selectableGrinders.map(g => <option key={g.id} value={g.id}>{grinderName(g)}</option>)}</select></label> : <div className="single-grinder">{grinder && <><span className="eyebrow">Mühle</span><strong>{grinderName(grinder)}</strong></>}</div>}{grinder ? grind == null ? <button type="button" className="quiet" onClick={() => setGrind(beanGrind(data.shots, beanId, grinder, basketId))}>Mahlgrad angeben</button> : <Dial label="Mahlgrad" recommendation={recommendation} value={grind} min={grinder.minimum} max={grinder.maximum} step={grinder.step} onChange={setGrind} onConfirm={() => setStage(3)} /> : !selectableGrinders.length && <p className="empty">Mühlen fügst du in den Einstellungen hinzu. Du kannst diesen Schritt überspringen.</p>}</>}
-      {stage === 2 && <>{measure('dose', 'Dosis', 'g', 40)}{(repeat && !basketId || data.baskets.filter(b => !b.archived || b.id === basketId).length !== 1) && <BasketPicker baskets={data.baskets} shots={data.shots} user={user} value={basketId} onChange={id => { setBasketId(id); if (id !== basketId) { setValues(previous => ({ ...previous, dose: defaultDose(id) })); setGrind(beanGrind(data.shots, beanId, grinder, id)); setAdvice(''); setTarget('') } }} />}</>}
-      {stage === 3 && <><div className="profile-options">{profiles.map(name => <button type="button" key={name} aria-pressed={profile === name} onClick={() => { selectProfile(name); setError(''); if (readQuickNavigation(user)) setStage(4) }}><ProfileIcon />{name || 'Ohne Profil'}<span>{profile === name ? '✓' : ''}</span></button>)}</div><button type="button" className="add-profile-button" disabled={!canSaveProfile} onClick={() => { setAddingProfile(true); setError('') }}>＋ Neues Profil</button>{!canSaveProfile && <small>Zum Anlegen eines Profils brauchst du eine Internetverbindung.</small>}
+      {stage === 1 && <>{selectableGrinders.length > 1 || (copied && !grinderId && selectableGrinders.length > 0) ? <label>Mühle<select value={grinderId} onChange={e => selectGrinder(e.target.value)}><option value="">Keine Mühle</option>{selectableGrinders.map(g => <option key={g.id} value={g.id}>{grinderName(g)}</option>)}</select></label> : <div className="single-grinder">{grinder && <><span className="eyebrow">Mühle</span><strong>{grinderName(grinder)}</strong></>}</div>}{grinder ? grind == null ? <button type="button" className="quiet" onClick={() => setGrindOverride(undefined)}>Mahlgrad angeben</button> : <Dial label="Mahlgrad" recommendation={recommendation} value={grind} min={grinder.minimum} max={grinder.maximum} step={grinder.step} onChange={setGrindOverride} onConfirm={() => setStage(4)} /> : !selectableGrinders.length && <p className="empty">Mühlen fügst du in den Einstellungen hinzu. Du kannst diesen Schritt überspringen.</p>}</>}
+      {stage === 2 && <>{measure('dose', 'Dosis', 'g', 40)}{(repeat && !basketId || data.baskets.filter(b => !b.archived || b.id === basketId).length !== 1) && <BasketPicker baskets={data.baskets} shots={data.shots} user={user} value={basketId} onChange={selectBasket} />}</>}
+      {stage === 3 && <><div className="profile-options">{profiles.map(name => <button type="button" key={name} aria-pressed={profile === name} onClick={() => { selectProfile(name); setError(''); if (readQuickNavigation(user)) setStage(1) }}><ProfileIcon />{name || 'Ohne Profil'}<span>{profile === name ? '✓' : ''}</span></button>)}</div><button type="button" className="add-profile-button" disabled={!canSaveProfile} onClick={() => { setAddingProfile(true); setError('') }}>＋ Neues Profil</button>{!canSaveProfile && <small>Zum Anlegen eines Profils brauchst du eine Internetverbindung.</small>}
         {addingProfile && <div className="inline-profile"><label>Profilname<input autoFocus maxLength={100} value={newProfile} onChange={event => setNewProfile(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void addProfile() } }} /></label>
           <label className="check"><input type="checkbox" checked={newFlowBased} onChange={e => setNewFlowBased(e.target.checked)} />Flow-based</label><small>Wird für alle im Raum gespeichert. Zum Anlegen ist eine Internetverbindung nötig.</small>
           <div className="actions"><button type="button" disabled={!newProfile.trim() || busy || !canSaveProfile} onClick={() => void addProfile()}>Profil hinzufügen</button><button type="button" className="quiet" onClick={() => { setAddingProfile(false); setNewProfile('') }}>Abbrechen</button></div>
