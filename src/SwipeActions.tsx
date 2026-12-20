@@ -21,8 +21,9 @@ export function SwipeActions({ onDelete, onRight, children, className = '', labe
     onClickCapture={event => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false } }}
     onPointerDown={event => {
       suppressClick.current = false
+      const control = (event.target as Element).closest('button, a, input, select, textarea, summary')
       if (!enabled || !event.isPrimary || event.button !== 0 || !event.currentTarget.contains(event.target as Node)
-        || (event.target as Element).closest('button, a, input, select, textarea, summary')) return
+        || (control && !control.hasAttribute('data-swipe-trigger'))) return
       gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false }
     }}
     onPointerMove={event => {

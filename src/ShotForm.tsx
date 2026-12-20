@@ -1,7 +1,7 @@
 import { BasketIcon, BeanIcon, GrindIcon, ProfileIcon, ResultIcon } from './Icons'
 import { useStepMotion } from './useStepMotion'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { shotSteps, DiaryError, decimal, beanDose, recipeGrind, latestRecipeShot, adviceText, formatNumber, grinderName, onScale, parseGaggiMate, profileOptions, type RoomData, type Shot, type ShotFields } from './model'
+import { shotSteps, DiaryError, decimal, beanDose, recipeGrind, latestRecipeShot, adviceText, formatNumber, grinderName, onScale, parseGaggiMate, profileOptions, type Bean, type RoomData, type Shot, type ShotFields } from './model'
 import { errorText, Notice } from './ui'
 import { BasketPicker } from './BasketPicker'
 import { api } from './data'
@@ -16,11 +16,12 @@ type Measurements = Pick<ShotFields, 'dose' | 'output' | 'duration' | 'temperatu
 type ShotDraft = { note: string; flowBased: boolean; maxPressure: string; advice: NonNullable<ShotFields['grind_advice']> | ''; target: string; rating: number | null; newFlowBased: boolean; beanId: string; grinderId: string; basketId: string; grind: number | null; profile: string; values: Measurements; brewedAt: string; importKey: string | null; warning: string; addingProfile: boolean; newProfile: string }
 const defaultResults = { output: 36, duration: 30, temperature: 93 }
 
-export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStageChange: setStage, onSave, onClose, refreshProfiles, refreshBeans }: {
+export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStageChange: setStage, onSave, onClose, refreshProfiles, refreshBeans, onBrowseBean }: {
   draftKey: string
   stage: number; onStageChange: (stage: number) => void
   data: RoomData; user: string; editing?: Shot; repeat?: Shot; refreshProfiles: () => Promise<void>; refreshBeans: () => Promise<void>
   onSave: (fields: ShotFields, importKey: string | null) => Promise<void>; onClose: () => void
+  onBrowseBean: (bean: Bean) => void
 }) {
   const extraDetailsKey = 'espresso-diary-extra-details:' + user
   const [extraDetailsOpen, setExtraDetailsOpen] = useState(() => {
@@ -52,7 +53,8 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
   const suppressSwipeClick = useRef<{ id: number; until: number } | null>(null)
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }); titleRef.current?.closest('.shot-form')?.scrollTo({ top: 0 }); window.scrollTo({ top: 0 }) }, [stage])
   const [beanId, setBeanId] = useState(draft.beanId ?? (repeat ? repeat.bean_id : initialBean) ?? '')
-  const beanRecipeNote = stage === 0 ? data.beans?.find(bean => bean.id === beanId)?.recipe_note?.trim() : undefined
+  const selectedBean = stage === 0 ? data.beans?.find(bean => bean.id === beanId) : undefined
+  const beanRecipeNote = selectedBean?.recipe_note?.trim()
   const [grinderId, setGrinderId] = useState(draft.grinderId ?? (repeat ? repeat.grinder_id : initialGrinder?.id) ?? '')
   const [basketId, setBasketId] = useState(draft.basketId ?? (repeat ? repeat.basket_id : initialBasket?.id) ?? '')
   const [grindOverride, setGrindOverride] = useState(() => {
@@ -319,9 +321,9 @@ export function ShotForm({ data, user, editing, repeat, draftKey, stage, onStage
       </>}
       </fieldset><Notice>{error}</Notice>
       <div className="wizard-actions">
-        {beanRecipeNote && <div className="bean-recipe-note">
-          <strong>Rezeptempfehlung</strong>
-          <p tabIndex={0}>{beanRecipeNote}</p>
+        {selectedBean && <div className={beanRecipeNote ? 'bean-recipe-note' : 'bean-recipe-links'}>
+          {beanRecipeNote && <><strong>Rezeptempfehlung</strong><p tabIndex={0}>{beanRecipeNote}</p></>}
+          <button type="button" className="quiet bean-recent-trigger" disabled={busy} aria-haspopup="dialog" onClick={() => onBrowseBean(selectedBean)}>Letzte Bezüge</button>
         </div>}
         <button type="button" disabled={busy} onClick={() => stage ? setStage(steps[stepIndex - 1]) : cancel()}>{stage ? 'Zurück' : 'Abbrechen'}</button>
         <button className="primary" disabled={busy}>{busy ? 'Wird gespeichert …' : stage === 4 ? 'Bezug speichern' : 'Weiter →'}</button>

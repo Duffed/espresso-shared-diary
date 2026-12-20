@@ -157,14 +157,24 @@ export async function cacheShotView(user: string, room: string, view: string, sh
 }
 
 export async function cachedHistory(user: string, room: string) {
-  const keys = IDBKeyRange.bound([user, room, 'history:'], [user, room, 'history;'], false, true)
-  const pages = await (await viewsDatabase()).getAll('shotViews', keys)
-  return pages.flatMap(page => page.shots as Shot[])
+  const db = await viewsDatabase()
+  const pages = await Promise.all(['history', 'bean'].map(view =>
+    db.getAll('shotViews', IDBKeyRange.bound([user, room, view + ':'], [user, room, view + ';'], false, true)),
+  ))
+  return pages.flatMap(group => group.flatMap(page => page.shots as Shot[]))
 }
 
 function roomShots(room: string) {
   return api.from('shots').select('*').eq('room_id', room).is('deleted_at', null)
     .order('brewed_at', { ascending: false }).order('id')
+}
+
+export const beanShotLimit = 5
+
+export async function loadBeanShots(room: string, bean: string, signal: AbortSignal) {
+  const result = await roomShots(room).eq('bean_id', bean).limit(beanShotLimit).abortSignal(signal).returns<Shot[]>()
+  if (result.error) throw result.error
+  return result.data
 }
 
 export async function loadRecentShots(room: string, previous?: Shot[]) {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   cacheShotView, cachedHistory, cachedShotView, homeShotLimit, loadBrewContext, loadHistoryOptions,
-  loadRecentShots, loadUsageShots,
+  loadBeanShots, loadRecentShots, loadUsageShots,
 } from './data'
 import { useHistoryFeed } from './useHistoryFeed'
 import type { HistoryFilter, HistoryOptions } from './historyQuery'
@@ -75,7 +75,8 @@ function useShotView<T extends UsageShot>(
 }
 
 export function useShotViews(user: string, room: string, online: boolean, filter: HistoryFilter,
-  homeOpen: boolean, historyOpen: boolean, brewSession: string | undefined, beansOpen: boolean, optionsRequested: boolean) {
+  homeOpen: boolean, historyOpen: boolean, brewSession: string | undefined, beansOpen: boolean, optionsRequested: boolean,
+  previewBean: string | null) {
   const [recent, setRecent] = useState<Shot[]>()
   const recentRef = useRef<Shot[] | undefined>(undefined)
   const recentRequest = useRef<Promise<void> | null>(null)
@@ -133,13 +134,19 @@ export function useShotViews(user: string, room: string, online: boolean, filter
   const brew = useShotView(user, room, 'brew', Boolean(brewSession), online, revision, requestBrew, { session: brewSession })
   const requestUsage = useCallback(async (signal: AbortSignal) => ({ shots: await loadUsageShots(room, signal) }), [room])
   const usage = useShotView(user, room, 'usage', beansOpen, online, revision, requestUsage)
+  const requestBean = useCallback(async (signal: AbortSignal) => ({
+    shots: previewBean ? await loadBeanShots(room, previewBean, signal) : [],
+  }), [room, previewBean])
+  const beanRecent = useShotView(user, room, 'bean:' + previewBean, Boolean(previewBean), online, revision, requestBean)
   const { patch: patchHistory } = history
   const { patch: patchBrew } = brew
   const { patch: patchUsage } = usage
+  const { patch: patchBeanRecent } = beanRecent
   const changed = useCallback((shot: Shot | undefined, id: string, removed = false) => {
     patchHistory(shot, id, removed)
     patchBrew(shot, id, removed)
     patchUsage(shot, id, removed)
+    patchBeanRecent(shot, id, removed)
     recentRevision.current++
     invalidate(value => value + 1)
     const previous = recentRef.current
@@ -152,15 +159,16 @@ export function useShotViews(user: string, room: string, online: boolean, filter
       if (next.some((item, index) => item !== previous[index])) saveRecent(next)
       if (existing && Date.parse(shot.brewed_at) < Date.parse(existing.brewed_at)) void refreshRecent()
     }
-  }, [patchBrew, patchHistory, patchUsage, refreshRecent, saveRecent])
+  }, [patchBeanRecent, patchBrew, patchHistory, patchUsage, refreshRecent, saveRecent])
 
   const [offlineHistory, setOfflineHistory] = useState<Shot[]>([])
+  const useOfflineHistory = !online && (historyOpen || Boolean(previewBean))
   useEffect(() => {
-    if (online || !historyOpen) return
+    if (!useOfflineHistory) return
     let active = true
     void cachedHistory(user, room).then(shots => { if (active) setOfflineHistory(shots) }).catch(() => {})
     return () => { active = false }
-  }, [historyOpen, online, room, user])
+  }, [room, useOfflineHistory, user])
   const [options, setOptions] = useState<HistoryOptions>()
   useEffect(() => {
     if (!historyOpen || !online || !optionsRequested) return
@@ -171,5 +179,5 @@ export function useShotViews(user: string, room: string, online: boolean, filter
     return () => controller.abort()
   }, [historyOpen, online, optionsRequested, room])
   const markStale = useCallback(() => invalidate(value => value + 1), [])
-  return { recent, recentError, refreshRecent, changed, markStale, history, brew, usage, options, offlineHistory }
+  return { recent, recentError, refreshRecent, changed, markStale, history, brew, usage, beanRecent, options, offlineHistory }
 }

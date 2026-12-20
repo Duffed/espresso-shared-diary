@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom'
 
 export const BeforeShotClose = createContext<(save: () => Promise<void>) => () => void>(() => () => {})
 
-export function ShotDialog({ title, image, onClose, children }: { title: string; image: ReactNode; onClose: () => void; children: ReactNode }) {
+export function ShotDialog({ title, image, onClose, children, subtitle = 'Bezugsübersicht', className = '' }: {
+  title: string; image: ReactNode; onClose: () => void; children: ReactNode; subtitle?: string; className?: string
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [closing, setClosing] = useState(false)
@@ -28,7 +30,7 @@ export function ShotDialog({ title, image, onClose, children }: { title: string;
     element.showModal()
     return () => { element.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }) }
   }, [])
-  return createPortal(<dialog ref={dialog} className="shot-dialog" data-closing={closing || undefined} aria-labelledby={titleId}
+  return createPortal(<dialog ref={dialog} className={`shot-dialog ${className}`.trim()} data-closing={closing || undefined} aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); dismiss() }}
     onClick={event => {
       event.stopPropagation()
@@ -36,7 +38,7 @@ export function ShotDialog({ title, image, onClose, children }: { title: string;
       const rect = event.currentTarget.getBoundingClientRect()
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss()
     }}>
-    <div className="shot-dialog-heading"><div className="shot-dialog-photo">{image}</div><div className="shot-dialog-title"><small>Bezugsübersicht</small><h2 id={titleId}>{title}</h2></div><button type="button" className="quiet" aria-label="Übersicht schließen" onClick={dismiss} autoFocus><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
+    <div className="shot-dialog-heading"><div className="shot-dialog-photo">{image}</div><div className="shot-dialog-title"><small>{subtitle}</small><h2 id={titleId}>{title}</h2></div><button type="button" className="quiet" aria-label="Übersicht schließen" onClick={dismiss} autoFocus><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
     <BeforeShotClose.Provider value={save => { savers.current.add(save); return () => { savers.current.delete(save) } }}>{children}</BeforeShotClose.Provider>
   </dialog>, document.body)
 }

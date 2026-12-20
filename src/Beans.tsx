@@ -87,7 +87,10 @@ function BeanForm({ bean, room, onSaved, onClose, packagesEnabled }: {
   </form>
 }
 
-export function Beans({ data, refresh, onSelect, hideHeading = false, pendingIds = [] }: { data: BeanData; refresh: () => Promise<void>; onSelect?: (bean: Bean) => void; hideHeading?: boolean; pendingIds?: string[] }) {
+export function Beans({ data, refresh, onSelect, onBrowse, hideHeading = false, pendingIds = [] }: {
+  data: BeanData; refresh: () => Promise<void>; onSelect?: (bean: Bean) => void; onBrowse?: (bean: Bean) => void
+  hideHeading?: boolean; pendingIds?: string[]
+}) {
   const [packageDraft, setPackageDraft] = useState<{ bean: Bean; correction?: boolean; editing?: BeanPackage }>()
   const [section, setSection] = useState<'beans' | 'consumption'>('beans')
   const [editing, setEditing] = useState<Bean | 'new'>()
@@ -139,8 +142,12 @@ export function Beans({ data, refresh, onSelect, hideHeading = false, pendingIds
     const canSwipe = navigator.onLine && !busy && !editing && !packageDraft
     return <div className={`bean-list${view === 'grid' ? ' bean-library-grid' : ''}`}>{beans.map(bean => <SwipeActions key={bean.id} className="bean-swipe" label={bean.name}
       onDelete={canSwipe ? () => void deleteBean(bean) : undefined}
-      onRight={canSwipe ? { label: bean.archived ? 'Aktivieren' : 'Archivieren', icon: <ArchiveIcon restore={bean.archived} />, run: () => void archive(bean) } : undefined}><div className="bean-card bean-stock-card"><BeanPhoto bean={bean} />
-      <span><strong>{bean.name}</strong><small>{bean.roaster || 'Kaffeesorte'}</small></span><div className="bean-actions"><button className="quiet" disabled={!navigator.onLine || busy || Boolean(editing)} onClick={() => setEditing(bean)} aria-label="Bearbeiten" title="Bohne bearbeiten"><EditIcon /></button>{!bean.archived && data.packages && <button className="quiet add-package" disabled={!navigator.onLine || busy || Boolean(editing)} onClick={() => setPackageDraft({ bean })} aria-label="+ Packung" title="Neue Packung öffnen">+ Packung</button>}</div>{data.packages?.filter(p => p.bean_id === bean.id && !p.closed_at).map(pack => <PackageStock key={pack.id} pack={pack} data={data} onCorrect={() => setPackageDraft({ bean, correction: true })} onEdit={() => setPackageDraft({ bean, editing: pack })} onDelete={() => void deletePackage(pack)} />)}</div></SwipeActions>)}</div>
+      onRight={canSwipe ? { label: bean.archived ? 'Aktivieren' : 'Archivieren', icon: <ArchiveIcon restore={bean.archived} />, run: () => void archive(bean) } : undefined}><div className="bean-card bean-stock-card">
+      <button type="button" className="quiet bean-browse" data-swipe-trigger aria-haspopup="dialog"
+        aria-label={`Letzte Bezüge für ${bean.name}`} onClick={() => onBrowse?.(bean)}>
+        <BeanPhoto bean={bean} /><span><strong>{bean.name}</strong><small>{bean.roaster || 'Kaffeesorte'}</small></span>
+      </button>
+      <div className="bean-actions"><button className="quiet" disabled={!navigator.onLine || busy || Boolean(editing)} onClick={() => setEditing(bean)} aria-label="Bearbeiten" title="Bohne bearbeiten"><EditIcon /></button>{!bean.archived && data.packages && <button className="quiet add-package" disabled={!navigator.onLine || busy || Boolean(editing)} onClick={() => setPackageDraft({ bean })} aria-label="+ Packung" title="Neue Packung öffnen">+ Packung</button>}</div>{data.packages?.filter(p => p.bean_id === bean.id && !p.closed_at).map(pack => <PackageStock key={pack.id} pack={pack} data={data} onCorrect={() => setPackageDraft({ bean, correction: true })} onEdit={() => setPackageDraft({ bean, editing: pack })} onDelete={() => void deletePackage(pack)} />)}</div></SwipeActions>)}</div>
   }
   const [view, setView] = useState<'list' | 'grid'>(() => {
     try { return localStorage.getItem('espresso-diary-bean-view') === 'grid' ? 'grid' : 'list' } catch { return 'list' }

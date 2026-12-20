@@ -14,6 +14,7 @@ import { ShotAdvice } from './ShotAdvice'
 import { ShotRating, ShotRatingSummary } from './ShotRating'
 import { packageForShot } from './packages'
 import { ShotDialog } from './ShotDialog'
+import { BeanShotDialog } from './BeanShotDialog'
 import { ShotForm } from './ShotForm'
 import { HistoryFilters } from './HistoryFilters'
 import { HistoryCards, HistoryLoadMore } from './HistoryList'
@@ -22,7 +23,7 @@ import { useScrollHeader } from './useScrollHeader'
 import { emptyHistoryFilter, filterHistory, historyOptions } from './historyQuery'
 import { useRoomData } from './useRoomData'
 import { mergeShots, useShotViews } from './useShotViews'
-import { api, cachedRooms, configured, homeShotLimit, loadRooms, type RoomPart,
+import { api, beanShotLimit, cachedRooms, configured, homeShotLimit, loadRooms, type RoomPart,
   pendingShots, removePending, savePending, syncPending } from './data'
 import { DiaryError, formatNumber, grinderName, validateRoomPassword, type Pending, type Room, type Shot, type ShotFields } from './model'
 import { errorText, Notice } from './ui'
@@ -186,7 +187,12 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const [error, setError] = useState('')
   const { page, setPage, form, setForm, repeat, stage, setStage, closeForm, formToken } = useRoomNavigation(user + ':' + room)
   const [selectedShot, setSelectedShot] = useState<string | null>(null)
-  useEffect(() => { setSelectedShot(null); document.getElementById('root')?.scrollTo({ top: 0 }) }, [page, form])
+  const [previewBeanId, setPreviewBeanId] = useState<string | null>(null)
+  useEffect(() => {
+    setSelectedShot(null)
+    setPreviewBeanId(null)
+    document.getElementById('root')?.scrollTo({ top: 0 })
+  }, [page, form])
   const [historyFilter, setHistoryFilter] = useState({ ...emptyHistoryFilter })
   const [historyOptionsRequested, setHistoryOptionsRequested] = useState(false)
   const homeOpen = !form && page === 'home'
@@ -196,12 +202,12 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const settingsOpen = !form && page === 'settings'
   const { data, error: roomError, changed: roomChanged, reconnect, refreshSettings, refreshProfiles, refreshBeans,
     refreshNeeded, inventoryReady, settingsReady, brewReady } = useRoomData(user, room, online, {
-    settings: settingsOpen && !guest, inventory: Boolean(form || beansOpen), brew: Boolean(form), details: Boolean(selectedShot),
+    settings: settingsOpen && !guest, inventory: Boolean(form || beansOpen), brew: Boolean(form), details: Boolean(selectedShot || previewBeanId),
   })
   const canWrite = !guest || data?.room.guests_can_write === true
   const brewSession = form ? formToken ?? 'open' : undefined
   const views = useShotViews(user, room, online, historyFilter, homeOpen,
-    historyOpen, repeat && stage === 4 ? undefined : brewSession, beansOpen, historyOptionsRequested)
+    historyOpen, repeat && stage === 4 ? undefined : brewSession, beansOpen, historyOptionsRequested, previewBeanId)
   const [preparedForm, setPreparedForm] = useState<string>()
   useEffect(() => {
     if (brewSession && (!online || (brewReady && (repeat || views.brew.fresh)))) setPreparedForm(brewSession)
@@ -384,6 +390,13 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   const historyShots = historyOpen ? visible(mergeShots(online
     ? views.history.result?.shots ?? [] : offlineHistory.slice(0, views.history.offlineLimit), historyLocal)) : []
   const moreHistory = online ? views.history.result?.more : offlineHistory.length > views.history.offlineLimit
+  const previewBean = data.beans?.find(bean => bean.id === previewBeanId)
+  const beanShots = previewBean ? visible(mergeShots(
+    online ? views.beanRecent.result?.shots ?? recentShots
+      : mergeShots(views.beanRecent.result?.shots ?? [], mergeShots(views.offlineHistory, mergeShots(data.shots, recentShots))),
+    validLocalShots,
+  )).filter(shot => shot.bean_id === previewBean.id).slice(0, beanShotLimit) : []
+  const detailShot = (previewBean ? beanShots : historyOpen ? historyShots : homeShots).find(shot => shot.id === selectedShot)
   const brewContext = views.brew.result?.shots ?? []
   const brewShots = form ? visible(mergeShots(online ? brewContext : mergeShots(brewContext, recentShots), validLocalShots)) : []
   const storedUsage = beansOpen ? views.usage.result?.shots ?? (!online ? data.shots : []) : []
@@ -396,8 +409,6 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
   }
   const renderCard = (shot: Shot) => {
     const item = queued.find(entry => entry.shot.id === shot.id)
-    const grinder = data.grinders.find(entry => entry.id === shot.grinder_id)
-    const basket = data.baskets.find(entry => entry.id === shot.basket_id)
     const bean = data.beans?.find(bean => bean.id === shot.bean_id)
     const pressure = shot.pressure_text || (shot.max_pressure == null ? '' : formatNumber(shot.max_pressure) + ' bar')
     const repeatShot = canWrite ? () => setForm(true, shot) : undefined
@@ -417,7 +428,10 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
     }}>
       <div className="entry-summary">
         <div className="entry-heading"><div className="entry-title"><h3>{bean?.name || shot.profile || 'Espresso'}</h3><span className="entry-author"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="8" r="3" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></svg>{shot.author_name}</span></div><span className="entry-date" title={timestamp.format(new Date(shot.brewed_at))}><CalendarIcon /><time dateTime={shot.brewed_at}>{shortTimestamp.format(new Date(shot.brewed_at))}</time></span></div>
-        <div className="entry-photo">{bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol" aria-hidden="true"><Cup /></span>}</div>
+        {homeOpen && bean ? <button type="button" className="quiet entry-photo entry-bean-preview" data-swipe-trigger
+          aria-label={`Letzte Bezüge für ${bean.name}`} aria-haspopup="dialog" onClick={() => setPreviewBeanId(bean.id)}>
+          <BeanPhoto bean={bean} />
+        </button> : <div className="entry-photo">{bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol" aria-hidden="true"><Cup /></span>}</div>}
         <div className="entry-copy">
           <p className="meta entry-byline entry-settings"><span title="Mahlgrad" aria-label={`Mahlgrad: ${shot.grind == null ? 'nicht angegeben' : formatNumber(shot.grind)}`}><GrindIcon />{shot.grind == null ? '–' : formatNumber(shot.grind)}</span><span title="Profil"><ProfileIcon />{shot.profile || 'Ohne Profil'}</span>{pressure && <span title="Druck" aria-label={`Druck: ${pressure}`}><PressureIcon />{pressure}</span>}</p>
           <p className="entry-recipe"><span aria-label="Dosis"><BasketIcon />{shot.dose == null ? '–' : formatNumber(shot.dose)} <small>g</small></span><span className="recipe-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span><span aria-label="Output"><Cup />{shot.output == null ? '–' : formatNumber(shot.output)} <small>g</small></span><span className="recipe-divider" aria-hidden="true">·</span><span aria-label="Laufzeit"><TimerIcon />{shot.duration == null ? '–' : formatNumber(shot.duration)} <small>s</small></span></p>
@@ -430,7 +444,15 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
       </div>
 
       {item && <span className="status">{item.error || 'Wartet auf Synchronisierung'}</span>}
-      {selectedShot === shot.id && <ShotDialog image={bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol"><BeanIcon /></span>} title={bean?.name || shot.profile || 'Espresso'} onClose={() => setSelectedShot(null)}>
+    </article></SwipeActions>
+  }
+  const renderShotDetails = (shot: Shot) => {
+    const item = queued.find(entry => entry.shot.id === shot.id)
+    const grinder = data.grinders.find(entry => entry.id === shot.grinder_id)
+    const basket = data.baskets.find(entry => entry.id === shot.basket_id)
+    const bean = data.beans?.find(bean => bean.id === shot.bean_id)
+    const pressure = shot.pressure_text || (shot.max_pressure == null ? '' : formatNumber(shot.max_pressure) + ' bar')
+    return <ShotDialog image={bean ? <BeanPhoto bean={bean} /> : <span className="bean-symbol"><BeanIcon /></span>} title={bean?.name || shot.profile || 'Espresso'} onClose={() => setSelectedShot(null)}>
         <p className="meta shot-dialog-line"><CalendarIcon /><span>{shot.author_name} · {timestamp.format(new Date(shot.brewed_at))}</span></p>
         <dl className="shot-dialog-values">{[
           ['Kaffeemenge', <BasketIcon />, shot.dose == null ? '–' : formatNumber(shot.dose) + ' g'],
@@ -455,8 +477,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
         </div>
         {!item && shot.author_id === user && online && <div className="actions entry-detail-actions"><button className="quiet" aria-label="Bearbeiten" title="Bearbeiten" onClick={() => { setSelectedShot(null); setForm(shot) }}><EditIcon /></button><button className="quiet delete-shot" aria-label="Bezug löschen" title="Löschen" onClick={() => { setSelectedShot(null); void deleteShot(shot) }}><TrashIcon /></button></div>}
         {item?.error && <button className="quiet" onClick={() => void discardPending(item)}>Lokalen Eintrag verwerfen</button>}
-      </div></ShotDialog>}
-    </article></SwipeActions>
+      </div></ShotDialog>
   }
   return <div className="room-view">
     {!form && page !== 'home' && <h1 className="page-title">{({ history: 'Verlauf', beans: 'Bohnen', settings: 'Einstellungen' })[page]}</h1>}
@@ -474,7 +495,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
       {roomError && !brewReady && <button onClick={() => void refreshNeeded()}>Raumdaten erneut laden</button>}
       <button onClick={() => setForm(undefined)}>Abbrechen</button>
     </section> : <ShotForm key={formToken} data={{ ...data, shots: brewShots }} user={user}
-      refreshProfiles={refreshProfiles} refreshBeans={refreshBeans} repeat={repeat}
+      refreshProfiles={refreshProfiles} refreshBeans={refreshBeans} repeat={repeat} onBrowseBean={bean => setPreviewBeanId(bean.id)}
       editing={form === true ? undefined : form} draftKey={`espresso-draft:${user}:${room}:${formToken}`} stage={stage} onStageChange={setStage} onSave={save} onClose={() => setForm(undefined)} /> : <>
     {guest && <p className="meta">Gastzugang · {canWrite ? 'Bezüge hinzufügen erlaubt' : 'Nur lesen'}</p>}
     {homeWaiting && <section className="panel">
@@ -493,7 +514,7 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
       {views.usage.error && <button onClick={views.usage.retry}>Erneut versuchen</button>}
     </section> : <>
       {!online && !views.usage.result && <Notice>Die Verbrauchsdaten wurden auf diesem Gerät noch nicht geladen.</Notice>}
-      <Beans data={{ ...data, shots: usageShots }} pendingIds={validLocalShots.map(shot => shot.id)}
+      <Beans data={{ ...data, shots: usageShots }} pendingIds={validLocalShots.map(shot => shot.id)} onBrowse={bean => setPreviewBeanId(bean.id)}
         refresh={async () => { await refreshBeans(); markStale() }} hideHeading />
     </>)}
     {settingsOpen && <><Appearance /><DialSettings user={user} />
@@ -525,6 +546,16 @@ function RoomView({ room, user, online, pending, synced, synchronize }: {
 
     </>}
     </div>
+    {previewBean && <BeanShotDialog key={previewBean.id} bean={previewBean} baskets={data.baskets} shots={beanShots}
+      online={online} loading={online && !views.beanRecent.fresh && !views.beanRecent.error} error={views.beanRecent.error}
+      onRetry={views.beanRecent.retry} onShot={shot => setSelectedShot(shot.id)} onClose={() => setPreviewBeanId(null)}
+      onHistory={() => {
+        setPreviewBeanId(null)
+        changeHistoryFilter({ ...emptyHistoryFilter, bean: previewBean.id })
+        setHistoryOptionsRequested(true)
+        setPage('history')
+      }} />}
+    {detailShot && renderShotDetails(detailShot)}
     <nav className="bottom-nav" aria-label="Hauptnavigation">{([
       ['home', <Cup />, 'Start'], ['history', <HistoryIcon />, 'Verlauf'], ['beans', <BeanIcon />, 'Bohnen'], ['settings', <SettingsIcon />, 'Einstellungen'],
     ] as const).map(([id, icon, label]) => <button key={id} aria-current={!form && page === id ? 'page' : undefined} onClick={() => setPage(id)}><span aria-hidden="true">{icon}</span><div className="nav-label" title={label}>{label}</div></button>)}</nav>
